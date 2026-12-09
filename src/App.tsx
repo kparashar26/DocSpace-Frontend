@@ -1,3 +1,4 @@
+
 import { BrowserRouter, Route, Routes } from 'react-router'
 import {
   ProtectedRoute,
@@ -6,10 +7,12 @@ import {
 import { AppLayout } from './components/layout/AppLayout'
 import { AuthProvider } from './context/AuthContext'
 import { DashboardPage } from './pages/DashboardPage'
+import { DocumentsPage } from './pages/DocumentsPage'
 import { LoginPage } from './pages/LoginPage'
 import { ModuleShellPage } from './pages/ModuleShellPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { RegisterPage } from './pages/RegisterPage'
+import { WorkspacesPage } from './pages/WorkspacesPage'
 
 export function App() {
   return (
@@ -24,40 +27,17 @@ export function App() {
           <Route element={<ProtectedRoute />}>
             <Route element={<AppLayout />}>
               <Route index element={<DashboardPage />} />
+
               <Route
                 path="documents"
-                element={
-                  <ModuleShellPage
-                    title="Documents Library"
-                    milestone="Milestone 3 · Next step"
-                    description="Will support uploading PDF, DOCX, and TXT files (up to 25 MB), optional workspace assignment, search, status/workspace filtering, metadata inspection, authenticated file download, and authorized deletion."
-                    endpoints={[
-                      'GET /documents',
-                      'POST /documents/upload',
-                      'GET /documents/{document_id}',
-                      'GET /documents/{document_id}/download',
-                      'DELETE /documents/{document_id}',
-                    ]}
-                  />
-                }
+                element={<DocumentsPage />}
               />
+
               <Route
                 path="workspaces"
-                element={
-                  <ModuleShellPage
-                    title="Workspaces"
-                    milestone="Milestone 4 · Not yet implemented"
-                    description="Will allow listing globally shared workspaces, viewing workspace details, and creating, renaming, or deleting workspaces where authorized."
-                    endpoints={[
-                      'GET /workspaces',
-                      'POST /workspaces',
-                      'GET /workspaces/{workspace_id}',
-                      'PATCH /workspaces/{workspace_id}',
-                      'DELETE /workspaces/{workspace_id}',
-                    ]}
-                  />
-                }
+                element={<WorkspacesPage />}
               />
+
               <Route
                 path="chat"
                 element={
@@ -77,6 +57,7 @@ export function App() {
                   />
                 }
               />
+
               <Route
                 path="admin"
                 element={
@@ -97,6 +78,7 @@ export function App() {
                   />
                 }
               />
+
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Route>

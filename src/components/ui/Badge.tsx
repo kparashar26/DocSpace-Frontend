@@ -1,28 +1,29 @@
 import type { ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 
-export type BadgeTone = 'neutral' | 'primary' | 'success' | 'danger' | 'warning'
+export type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 
-const tones: Record<BadgeTone, string> = {
-  neutral: 'bg-surface-2 text-muted',
-  primary: 'bg-primary-soft text-primary-soft-fg',
-  success: 'bg-success-soft text-success-soft-fg',
-  danger: 'bg-danger-soft text-danger-soft-fg',
-  warning: 'bg-warning-soft text-warning-soft-fg',
-}
-
-export default function Badge({
-  tone = 'neutral',
-  children,
-}: {
+export interface BadgeProps {
   tone?: BadgeTone
   children: ReactNode
-}) {
+  className?: string
+}
+
+const TONE_CLASSES: Record<BadgeTone, string> = {
+  neutral: 'border-slate-200 bg-slate-100 text-slate-700',
+  info: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+  success: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  warning: 'border-amber-200 bg-amber-50 text-amber-800',
+  danger: 'border-rose-200 bg-rose-50 text-rose-700',
+}
+
+export function Badge({ tone = 'neutral', children, className }: BadgeProps) {
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium',
-        tones[tone],
+        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium',
+        TONE_CLASSES[tone],
+        className,
       )}
     >
       {children}

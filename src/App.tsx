@@ -1,143 +1,109 @@
+import { BrowserRouter, Route, Routes } from 'react-router'
+import {
+  ProtectedRoute,
+  PublicOnlyRoute,
+} from './components/auth/ProtectedRoute'
+import { AppLayout } from './components/layout/AppLayout'
+import { AuthProvider } from './context/AuthContext'
+import { DashboardPage } from './pages/DashboardPage'
+import { LoginPage } from './pages/LoginPage'
+import { ModuleShellPage } from './pages/ModuleShellPage'
+import { NotFoundPage } from './pages/NotFoundPage'
+import { RegisterPage } from './pages/RegisterPage'
 
-import { lazy, Suspense } from 'react'
-import type { ReactNode } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import AuthProvider from './auth/AuthProvider'
-import RequireRole from './auth/RequireRole'
-import { useAuth } from './auth/AuthContext'
-import { homeFor } from './auth/roles'
-import AppProvider from './store/AppProvider'
-import AppShell from './layouts/AppShell'
-import ErrorBoundary from './components/ErrorBoundary'
-
-import Login from './pages/Login'
-import NotFound from './pages/NotFound'
-import Dashboard from './pages/Dashboard'
-import Documents from './pages/Documents'
-import Upload from './pages/Upload'
-import AIChat from './pages/AIChat'
-import ChatHistory from './pages/ChatHistory'
-import Profile from './pages/Profile'
-import Settings from './pages/Settings'
-
-import AdminOverview from './admin/AdminOverview'
-import UserManagement from './admin/UserManagement'
-import RolesPermissions from './admin/RolesPermissions'
-import Workspaces from './admin/Workspaces'
-import AdminSettings from './admin/AdminSettings'
-
-const AIAnalytics = lazy(() => import('./admin/AIAnalytics'))
-
-function RootRedirect() {
-  const { session } = useAuth()
-  return <Navigate to={session ? homeFor(session.role) : '/login'} replace />
-}
-
-function UserScopedStore({ children }: { children: ReactNode }) {
-  const { session } = useAuth()
-  return <AppProvider key={session?.id ?? 'anon'}>{children}</AppProvider>
-}
-
-export default function App() {
+export function App() {
   return (
-    <ErrorBoundary>
-      <BrowserRouter>
-        <AuthProvider>
-          <UserScopedStore>
-            <Routes>
-              <Route path="/" element={<RootRedirect />} />
-              <Route path="/login" element={<Login />} />
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route element={<PublicOnlyRoute />}>
+            <Route path="login" element={<LoginPage />} />
+            <Route path="register" element={<RegisterPage />} />
+          </Route>
 
-              {/* Editors */}
+          <Route element={<ProtectedRoute />}>
+            <Route element={<AppLayout />}>
+              <Route index element={<DashboardPage />} />
               <Route
-                path="/app"
+                path="documents"
                 element={
-                  <RequireRole allow={['editor', 'admin']}>
-                    <AppShell area="app" />
-                  </RequireRole>
+                  <ModuleShellPage
+                    title="Documents Library"
+                    milestone="Milestone 3 · Next step"
+                    description="Will support uploading PDF, DOCX, and TXT files (up to 25 MB), optional workspace assignment, search, status/workspace filtering, metadata inspection, authenticated file download, and authorized deletion."
+                    endpoints={[
+                      'GET /documents',
+                      'POST /documents/upload',
+                      'GET /documents/{document_id}',
+                      'GET /documents/{document_id}/download',
+                      'DELETE /documents/{document_id}',
+                    ]}
+                  />
                 }
-              >
-                <Route index element={<Dashboard />} />
-                <Route
-                  path="documents"
-                  element={<Documents hideDownload />}
-                />
-                <Route path="upload" element={<Upload />} />
-                <Route path="chat" element={<AIChat />} />
-                <Route path="chat/:chatId" element={<AIChat />} />
-                <Route path="history" element={<ChatHistory />} />
-                <Route path="profile" element={<Profile />} />
-                <Route path="settings" element={<Settings />} />
-              </Route>
-
-              {/* Viewers */}
+              />
               <Route
-                path="/viewer"
+                path="workspaces"
                 element={
-                  <RequireRole allow={['viewer', 'admin']}>
-                    <AppShell area="viewer" />
-                  </RequireRole>
+                  <ModuleShellPage
+                    title="Workspaces"
+                    milestone="Milestone 4 · Not yet implemented"
+                    description="Will allow listing globally shared workspaces, viewing workspace details, and creating, renaming, or deleting workspaces where authorized."
+                    endpoints={[
+                      'GET /workspaces',
+                      'POST /workspaces',
+                      'GET /workspaces/{workspace_id}',
+                      'PATCH /workspaces/{workspace_id}',
+                      'DELETE /workspaces/{workspace_id}',
+                    ]}
+                  />
                 }
-              >
-                <Route index element={<Dashboard readOnly />} />
-                <Route
-                  path="documents"
-                  element={<Documents readOnly />}
-                />
-                <Route path="upload" element={<Upload />} />
-                <Route path="chat" element={<AIChat />} />
-                <Route path="chat/:chatId" element={<AIChat />} />
-                <Route path="history" element={<ChatHistory readOnly />} />
-                <Route path="profile" element={<Profile />} />
-                <Route path="settings" element={<Settings />} />
-              </Route>
-
-              {/* Administrators */}
+              />
               <Route
-                path="/admin"
+                path="chat"
                 element={
-                  <RequireRole allow={['admin']}>
-                    <AppShell area="admin" />
-                  </RequireRole>
+                  <ModuleShellPage
+                    title="AI Chat"
+                    milestone="Milestone 5 · Not yet implemented"
+                    description="Will support creating, listing, renaming, and deleting conversations, asking questions scoped by document or workspace, and inspecting grounded citations."
+                    endpoints={[
+                      'GET /chat/conversations',
+                      'POST /chat/conversations',
+                      'GET /chat/conversations/{conversation_id}',
+                      'PATCH /chat/conversations/{conversation_id}',
+                      'DELETE /chat/conversations/{conversation_id}',
+                      'GET /chat/conversations/{conversation_id}/messages',
+                      'POST /chat/conversations/{conversation_id}/messages',
+                    ]}
+                  />
                 }
-              >
-                <Route index element={<AdminOverview />} />
-
-                {/* Admin profile uses the admin layout */}
-                <Route path="profile" element={<Profile />} />
-
-                <Route path="users" element={<UserManagement />} />
-                <Route path="roles" element={<RolesPermissions />} />
-                <Route
-                  path="documents"
-                  element={<Documents title="Documents" />}
-                />
-                <Route path="upload" element={<Upload />} />
-                <Route path="workspaces" element={<Workspaces />} />
-
-                <Route
-                  path="analytics"
-                  element={
-                    <Suspense
-                      fallback={
-                        <p className="py-10 text-center text-sm text-muted">
-                          Loading…
-                        </p>
-                      }
-                    >
-                      <AIAnalytics />
-                    </Suspense>
-                  }
-                />
-
-                <Route path="settings" element={<AdminSettings />} />
-              </Route>
-
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </UserScopedStore>
-        </AuthProvider>
-      </BrowserRouter>
-    </ErrorBoundary>
+              />
+              <Route
+                path="admin"
+                element={
+                  <ModuleShellPage
+                    title="Admin Console"
+                    milestone="Milestone 6 · Not yet implemented"
+                    description="Will provide system statistics, recent activity feed, user role assignment, and role-permission matrix management."
+                    endpoints={[
+                      'GET /admin/dashboard/stats',
+                      'GET /admin/dashboard/activity',
+                      'GET /admin/users',
+                      'PATCH /admin/users/{user_id}/role',
+                      'GET /admin/roles',
+                      'GET /admin/permissions',
+                      'GET /admin/roles/{role_id}/permissions',
+                      'PUT /admin/roles/{role_id}/permissions',
+                    ]}
+                  />
+                }
+              />
+              <Route path="*" element={<NotFoundPage />} />
+            </Route>
+          </Route>
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
   )
 }
+
+export default App

@@ -1,62 +1,75 @@
-# DocSpace Frontend
+# React + TypeScript + Vite
 
-React 19 + TypeScript + Vite + Tailwind CSS v4 frontend for DocSpace.
+This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
-## Requirements
+Currently, two official plugins are available:
 
-- Node.js 20.19+ or 22.12+
-- npm 10+
+- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
+- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
 
-## Run locally
+## React Compiler
 
-```bash
-npm install
-npm run dev
+The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+
+## Expanding the ESLint configuration
+
+If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+
+```js
+export default defineConfig([
+  globalIgnores(['dist']),
+  {
+    files: ['**/*.{ts,tsx}'],
+    extends: [
+      // Other configs...
+
+      // Remove tseslint.configs.recommended and replace with this
+      tseslint.configs.recommendedTypeChecked,
+      // Alternatively, use this for stricter rules
+      tseslint.configs.strictTypeChecked,
+      // Optionally, add this for stylistic rules
+      tseslint.configs.stylisticTypeChecked,
+
+      // Other configs...
+    ],
+    languageOptions: {
+      parserOptions: {
+        project: ['./tsconfig.node.json', './tsconfig.app.json'],
+        tsconfigRootDir: import.meta.dirname,
+      },
+      // other options...
+    },
+  },
+])
+
 ```
 
-Open http://localhost:5173.
+You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
 
-## Available scripts
+```js
+// eslint.config.js
+import reactX from 'eslint-plugin-react-x'
+import reactDom from 'eslint-plugin-react-dom'
 
-| Command | Purpose |
-| --- | --- |
-| `npm run dev` | Start the Vite development server |
-| `npm run typecheck` | Run TypeScript project checks |
-| `npm run lint` | Run ESLint |
-| `npm test` | Run unit tests |
-| `npm run build` | Type-check and create the production bundle |
-| `npm run preview` | Preview the production bundle |
+export default defineConfig([
+  globalIgnores(['dist']),
+  {
+    files: ['**/*.{ts,tsx}'],
+    extends: [
+      // Other configs...
+      // Enable lint rules for React
+      reactX.configs['recommended-typescript'],
+      // Enable lint rules for React DOM
+      reactDom.configs.recommended,
+    ],
+    languageOptions: {
+      parserOptions: {
+        project: ['./tsconfig.node.json', './tsconfig.app.json'],
+        tsconfigRootDir: import.meta.dirname,
+      },
+      // other options...
+    },
+  },
+])
 
-## API configuration
-
-Copy `.env.example` to `.env` and set:
-
-```env
-VITE_USE_DEMO_API=true
-VITE_API_URL=http://localhost:8000
 ```
-
-- `VITE_USE_DEMO_API=true` runs the self-contained demonstration mode. Demo accounts are shown on the login page; their password is `demo1234`.
-- `VITE_USE_DEMO_API=false` enables the real API adapters in `src/api/` and sends bearer tokens to `VITE_API_URL`.
-
-**Important:** Before switching to real API mode, confirm the backend's exact request/response schemas and route prefixes. In particular, the current frontend document adapter expects list, delete, and download routes in addition to upload. Do not present demo mode as real authentication or persistent server storage.
-
-## Project structure
-
-```text
-src/
-  api/        HTTP client and auth, document, chat API adapters
-  auth/       session context and role guards
-  components/ reusable UI components
-  layouts/    app shell, navigation, sidebar and topbar
-  pages/      login, dashboard, documents, upload, chat and settings
-  admin/      administrator views
-  store/      application state and API orchestration
-  lib/        local demo persistence, seed data and utilities
-```
-
-## Deployment
-
-Build with `npm run build` and deploy the generated `dist/` directory to a static host. Configure the host to rewrite unknown application routes to `index.html` (SPA fallback). Configure `VITE_API_URL` to the publicly reachable HTTPS API origin at build time. The API must allow the deployed frontend origin through CORS.
-
-Never commit `.env`, API keys, tokens, or backend secrets. Vite environment variables prefixed with `VITE_` are public and must not contain secrets.

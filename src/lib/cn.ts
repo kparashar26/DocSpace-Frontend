@@ -1,3 +1,6 @@
-/** Join class names, ignoring falsy values. */
-export const cn = (...parts: (string | false | null | undefined)[]) =>
-  parts.filter(Boolean).join(' ')
+/**
+ * Combine conditional CSS class names cleanly without external dependencies.
+ */
+export function cn(...classes: Array<string | false | null | undefined>): string {
+  return classes.filter(Boolean).join(' ')
+}

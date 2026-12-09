@@ -17,6 +17,7 @@ import {
 } from '../api/workspaces'
 import type { Workspace } from '../types/workspace'
 
+// Convert API errors into readable messages for the user.
 function getErrorMessage(error: unknown): string {
   if (
     typeof error === 'object' &&
@@ -30,6 +31,7 @@ function getErrorMessage(error: unknown): string {
   return 'Something went wrong. Please try again.'
 }
 
+// Format the workspace creation date.
 function formatDate(value: string): string {
   const date = new Date(value)
 
@@ -45,22 +47,35 @@ function formatDate(value: string): string {
 }
 
 export function WorkspacesPage() {
+  // Workspaces returned by the backend.
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+
+  // Initial loading is true so the first page render shows a loader.
   const [isLoading, setIsLoading] = useState(true)
+
+  // State for creating a workspace.
   const [isCreating, setIsCreating] = useState(false)
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
+
+  // State for renaming a workspace.
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingName, setEditingName] = useState('')
   const [savingId, setSavingId] = useState<string | null>(null)
+
+  // State for deleting a workspace.
   const [deletingId, setDeletingId] = useState<string | null>(null)
+
+  // User feedback messages.
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
+  // Fetch the real workspace list from the backend.
+  //
+  // Important: this function does not set loading or clear errors
+  // synchronously at its start. That avoids the React
+  // set-state-in-effect lint error when called from useEffect.
   async function loadWorkspaces() {
-    setIsLoading(true)
-    setError(null)
-
     try {
       const result = await getWorkspaces()
       setWorkspaces(result)
@@ -71,10 +86,20 @@ export function WorkspacesPage() {
     }
   }
 
+  // Load workspaces when the page first opens.
   useEffect(() => {
     void loadWorkspaces()
   }, [])
 
+  // Refresh is a user action, so its loading state can be updated here.
+  function handleRefresh() {
+    setIsLoading(true)
+    setError(null)
+    setSuccess(null)
+    void loadWorkspaces()
+  }
+
+  // Create a workspace through the existing backend API.
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
@@ -91,9 +116,12 @@ export function WorkspacesPage() {
 
     try {
       await createWorkspace({ name })
+
       setNewName('')
       setIsCreating(false)
       setSuccess('Workspace created successfully.')
+
+      // Reload the list so the newly created workspace appears.
       await loadWorkspaces()
     } catch (err) {
       setError(getErrorMessage(err))
@@ -102,6 +130,7 @@ export function WorkspacesPage() {
     }
   }
 
+  // Prepare the selected workspace for editing.
   function startEditing(workspace: Workspace) {
     setEditingId(workspace.id)
     setEditingName(workspace.name)
@@ -109,11 +138,13 @@ export function WorkspacesPage() {
     setSuccess(null)
   }
 
+  // Cancel workspace editing without making an API request.
   function cancelEditing() {
     setEditingId(null)
     setEditingName('')
   }
 
+  // Save a renamed workspace through the backend.
   async function handleRename(workspaceId: string) {
     const name = editingName.trim()
 
@@ -128,9 +159,12 @@ export function WorkspacesPage() {
 
     try {
       await updateWorkspace(workspaceId, { name })
+
       setEditingId(null)
       setEditingName('')
       setSuccess('Workspace renamed successfully.')
+
+      // Reload the backend list to display the saved name.
       await loadWorkspaces()
     } catch (err) {
       setError(getErrorMessage(err))
@@ -139,6 +173,7 @@ export function WorkspacesPage() {
     }
   }
 
+  // Delete a workspace after explicit user confirmation.
   async function handleDelete(workspace: Workspace) {
     const confirmed = window.confirm(
       `Are you sure you want to delete "${workspace.name}"? This action cannot be undone.`,
@@ -154,7 +189,10 @@ export function WorkspacesPage() {
 
     try {
       await deleteWorkspace(workspace.id)
+
       setSuccess('Workspace deleted successfully.')
+
+      // Reload the list after deletion.
       await loadWorkspaces()
     } catch (err) {
       setError(getErrorMessage(err))
@@ -165,6 +203,7 @@ export function WorkspacesPage() {
 
   return (
     <div className="space-y-6">
+      {/* Page heading and primary actions. */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-slate-900">
@@ -178,7 +217,7 @@ export function WorkspacesPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => void loadWorkspaces()}
+            onClick={handleRefresh}
             disabled={isLoading}
             className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
@@ -203,6 +242,7 @@ export function WorkspacesPage() {
         </div>
       </div>
 
+      {/* Display API errors and successful actions. */}
       {error && (
         <div
           role="alert"
@@ -221,6 +261,7 @@ export function WorkspacesPage() {
         </div>
       )}
 
+      {/* Workspace creation form. */}
       {isCreating && (
         <form
           onSubmit={handleCreate}
@@ -230,6 +271,7 @@ export function WorkspacesPage() {
             <h3 className="font-semibold text-slate-900">
               Create a workspace
             </h3>
+
             <button
               type="button"
               onClick={() => {
@@ -275,6 +317,7 @@ export function WorkspacesPage() {
         </form>
       )}
 
+      {/* Workspace list. */}
       <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
           <div>
@@ -282,7 +325,8 @@ export function WorkspacesPage() {
               Your workspaces
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              {workspaces.length} workspace{workspaces.length === 1 ? '' : 's'}
+              {workspaces.length} workspace
+              {workspaces.length === 1 ? '' : 's'}
             </p>
           </div>
         </div>
@@ -297,12 +341,15 @@ export function WorkspacesPage() {
             <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
               <FolderKanban className="size-6" />
             </div>
+
             <h3 className="mt-4 text-sm font-semibold text-slate-900">
               No workspaces found
             </h3>
+
             <p className="mt-1 text-sm text-slate-500">
               Create your first workspace to organize your documents.
             </p>
+
             <button
               type="button"
               onClick={() => setIsCreating(true)}

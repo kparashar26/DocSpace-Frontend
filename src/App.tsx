@@ -13,6 +13,7 @@ import { ModuleShellPage } from './pages/ModuleShellPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { WorkspacesPage } from './pages/WorkspacesPage'
+import { ChatPage } from './pages/ChatPage'
 
 export function App() {
   return (
@@ -28,35 +29,11 @@ export function App() {
             <Route element={<AppLayout />}>
               <Route index element={<DashboardPage />} />
 
-              <Route
-                path="documents"
-                element={<DocumentsPage />}
-              />
+              <Route path="documents" element={<DocumentsPage />} />
 
-              <Route
-                path="workspaces"
-                element={<WorkspacesPage />}
-              />
+              <Route path="workspaces" element={<WorkspacesPage />} />
 
-              <Route
-                path="chat"
-                element={
-                  <ModuleShellPage
-                    title="AI Chat"
-                    milestone="Milestone 5 · Not yet implemented"
-                    description="Will support creating, listing, renaming, and deleting conversations, asking questions scoped by document or workspace, and inspecting grounded citations."
-                    endpoints={[
-                      'GET /chat/conversations',
-                      'POST /chat/conversations',
-                      'GET /chat/conversations/{conversation_id}',
-                      'PATCH /chat/conversations/{conversation_id}',
-                      'DELETE /chat/conversations/{conversation_id}',
-                      'GET /chat/conversations/{conversation_id}/messages',
-                      'POST /chat/conversations/{conversation_id}/messages',
-                    ]}
-                  />
-                }
-              />
+              <Route path="chat" element={<ChatPage />} />
 
               <Route
                 path="admin"

@@ -17,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   Send,
+  StopCircle,
   Trash2,
   User,
   X,
@@ -28,7 +29,7 @@ import {
   getConversations,
   getMessages,
   renameConversation,
-  sendChatMessage,
+  streamChatMessage,
 } from '../api/chat'
 import { getWorkspaces } from '../api/workspaces'
 import { ApiError } from '../api/errors'
@@ -37,6 +38,7 @@ import type {
   ChatMessage,
   Conversation,
   Citation,
+  ChatStreamStage,
 } from '../types/chat'
 import type { Workspace } from '../types/workspace'
 
@@ -186,6 +188,9 @@ export function ChatPage() {
   const [isLoadingMessages, setIsLoadingMessages] = useState(false)
   const [isSending, setIsSending] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
+  const [streamStage, setStreamStage] = useState<ChatStreamStage | null>(null)
+  const [streamStageMessage, setStreamStageMessage] = useState('')
+  const [streamingAnswer, setStreamingAnswer] = useState('')
 
   // Conversation title editing.
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -198,6 +203,7 @@ export function ChatPage() {
   // Refs allow DOM access without causing additional renders.
   const messageEndRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
 
   // Skip history loading immediately after creating a conversation.
   const skipHistoryForIdRef = useRef<string | null>(null)
@@ -394,39 +400,34 @@ export function ChatPage() {
     }
   }
 
-  // Send a question to the backend's RAG chat endpoint.
+  // Send a question and progressively render the backend's SSE response.
   async function handleSend(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault()
-
     const text = question.trim()
-
     if (!text || isSending || isLoadingMessages) return
 
     setQuestion('')
     setError(null)
     setIsSending(true)
+    setStreamStage(null)
+    setStreamStageMessage('Starting your request…')
+    setStreamingAnswer('')
 
     let conversationId = activeConversationId
     let optimisticMessageId: string | null = null
+    let userMessagePersisted = false
+    const controller = new AbortController()
+    abortControllerRef.current = controller
 
     try {
-      // Create a conversation automatically if this is the first question.
       if (!conversationId) {
-        const created = await createConversation({
-          title: text.slice(0, 80),
-        })
-
+        const created = await createConversation({ title: text.slice(0, 80) })
         conversationId = created.id
         skipHistoryForIdRef.current = created.id
         setActiveConversationId(created.id)
-
-        setConversations((current) => [
-          created,
-          ...current.filter((item) => item.id !== created.id),
-        ])
+        setConversations((current) => [created, ...current.filter((item) => item.id !== created.id)])
       }
 
-      // Display the user's message immediately while the backend works.
       const optimisticMessage: ChatMessage = {
         id: `pending-${Date.now()}`,
         conversation_id: conversationId,
@@ -435,68 +436,66 @@ export function ChatPage() {
         created_at: new Date().toISOString(),
         citations: [],
       }
-
       optimisticMessageId = optimisticMessage.id
-
       setMessages((current) => [...current, optimisticMessage])
 
-      // Backend performs embedding, Qdrant retrieval, Ollama generation,
-      // message persistence, and citation generation.
-      const response = await sendChatMessage(conversationId, {
-        question: text,
-        workspace_id: workspaceId || null,
-        limit: 5,
-      })
-
-      // Replace the temporary message with the persisted messages.
-      setMessages((current) => [
-        ...current.filter((item) => item.id !== optimisticMessageId),
-        response.user_message,
-        response.assistant_message,
-      ])
-
-      // Rename a default conversation using the user's first question.
-      const currentConversation = conversations.find(
-        (item) => item.id === conversationId,
+      await streamChatMessage(
+        conversationId,
+        { question: text, workspace_id: workspaceId || null, limit: 5 },
+        {
+          onStart: ({ user_message }) => {
+            userMessagePersisted = true
+            setMessages((current) => [...current.filter((item) => item.id !== optimisticMessageId), user_message])
+          },
+          onStage: ({ stage, message }) => {
+            setStreamStage(stage)
+            setStreamStageMessage(message)
+          },
+          onToken: (token) => setStreamingAnswer((current) => current + token),
+          onComplete: ({ user_message, assistant_message }) => {
+            setMessages((current) => [...current.filter((item) => item.id !== optimisticMessageId), user_message, assistant_message])
+            setStreamingAnswer('')
+            setStreamStage(null)
+            setStreamStageMessage('')
+          },
+          onCancelled: () => setStreamStageMessage('Generation stopped.'),
+        },
+        controller.signal,
       )
 
-      if (
-        currentConversation &&
-        (!currentConversation.title ||
-          currentConversation.title === 'New conversation')
-      ) {
+      const currentConversation = conversations.find((item) => item.id === conversationId)
+      if (currentConversation && (!currentConversation.title || currentConversation.title === 'New conversation')) {
         try {
-          const updated = await renameConversation(conversationId, {
-            title: text.slice(0, 80),
-          })
-
-          setConversations((current) =>
-            current.map((item) => item.id === conversationId ? updated : item),
-          )
+          const updated = await renameConversation(conversationId, { title: text.slice(0, 80) })
+          setConversations((current) => current.map((item) => item.id === conversationId ? updated : item))
         } catch {
-          // The answer is already saved. A title update failure
-          // should not affect the successful chat response.
+          // A title update failure does not invalidate the saved response.
         }
       }
-
-      // Refresh the sidebar with the latest backend conversation data.
       void loadConversations()
     } catch (err) {
-      if (optimisticMessageId) {
-        setMessages((current) =>
-          current.filter((item) => item.id !== optimisticMessageId),
-        )
+      const wasAborted = controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')
+      if (!userMessagePersisted && optimisticMessageId) {
+        setMessages((current) => current.filter((item) => item.id !== optimisticMessageId))
       }
-
-      // Restore the question so the user can retry.
-      setQuestion(text)
-      setError(getErrorMessage(err))
+      if (!userMessagePersisted) setQuestion(text)
+      setError(wasAborted
+        ? (userMessagePersisted ? 'Generation stopped. Your question is saved; no completed AI answer was stored.' : 'Generation stopped before your question was saved.')
+        : getErrorMessage(err))
+      setStreamingAnswer('')
+      setStreamStage(null)
+      setStreamStageMessage('')
+      if (userMessagePersisted) void loadConversations()
     } finally {
+      if (abortControllerRef.current === controller) abortControllerRef.current = null
       setIsSending(false)
       textareaRef.current?.focus()
     }
   }
 
+  function handleStopGeneration() {
+    abortControllerRef.current?.abort()
+  }
   // Enter sends; Shift + Enter creates a new line.
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey) {
@@ -770,12 +769,16 @@ export function ChatPage() {
                   <div className="flex size-8 items-center justify-center rounded-full bg-slate-900 text-white">
                     <Bot className="size-4" />
                   </div>
-
-                  <div className="rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3">
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                      <RefreshCw className="size-3.5 animate-spin" />
-                      Searching documents and generating an answer...
-                    </div>
+                  <div className="min-w-0 max-w-[85%] rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3">
+                    {streamingAnswer ? (
+                      <p className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-800">{streamingAnswer}</p>
+                    ) : (
+                      <div className="flex items-center gap-2 text-xs text-slate-500">
+                        <RefreshCw className="size-3.5 animate-spin" />
+                        {streamStageMessage || 'Preparing your answer…'}
+                      </div>
+                    )}
+                    {streamingAnswer && <p className="mt-2 text-[11px] text-slate-400">{streamStageMessage || 'Generating response…'}</p>}
                   </div>
                 </div>
               )}
@@ -810,16 +813,15 @@ export function ChatPage() {
                   Enter to send · Shift + Enter for a new line
                 </p>
 
-                <button
-                  type="submit"
-                  disabled={!question.trim() || isSending}
-                  className="inline-flex h-9 items-center gap-2 rounded-lg bg-indigo-600 px-3.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {isSending
-                    ? <RefreshCw className="size-3.5 animate-spin" />
-                    : <Send className="size-3.5" />}
-                  {isSending ? 'Thinking...' : 'Send'}
-                </button>
+                {isSending ? (
+                  <button type="button" onClick={handleStopGeneration} className="inline-flex h-9 items-center gap-2 rounded-lg bg-red-600 px-3.5 text-xs font-medium text-white hover:bg-red-700">
+                    <StopCircle className="size-3.5" /> Stop
+                  </button>
+                ) : (
+                  <button type="submit" disabled={!question.trim()} className="inline-flex h-9 items-center gap-2 rounded-lg bg-indigo-600 px-3.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">
+                    <Send className="size-3.5" /> Send
+                  </button>
+                )}
               </div>
             </div>
 

@@ -47,3 +47,15 @@ export interface ChatResponse {
   user_message: ChatMessage
   assistant_message: ChatMessage
 }
+
+export type ChatStreamStage = 'retrieving' | 'sources' | 'analyzing' | 'generating' | 'finalizing'
+export interface ChatStreamStageEvent { stage: ChatStreamStage; message: string; source_count?: number }
+export interface ChatStreamStartEvent { user_message: ChatMessage }
+export interface ChatStreamCompleteEvent { user_message: ChatMessage; assistant_message: ChatMessage }
+export interface ChatStreamCallbacks {
+  onStart: (event: ChatStreamStartEvent) => void
+  onStage: (event: ChatStreamStageEvent) => void
+  onToken: (text: string) => void
+  onComplete: (event: ChatStreamCompleteEvent) => void
+  onCancelled?: (detail?: string) => void
+}

@@ -485,7 +485,18 @@ export function ChatPage() {
       setStreamingAnswer('')
       setStreamStage(null)
       setStreamStageMessage('')
-      if (userMessagePersisted) void loadConversations()
+      if (userMessagePersisted) {
+        void loadConversations()
+      } else if (conversationId) {
+        // The server commits the user message before its first SSE event.
+        // Reload history to cover a disconnect that happens before "start".
+        try {
+          const savedMessages = await getMessages(conversationId)
+          setMessages(savedMessages)
+        } catch {
+          // Preserve the optimistic UI if history cannot be refreshed.
+        }
+      }
     } finally {
       if (abortControllerRef.current === controller) abortControllerRef.current = null
       setIsSending(false)
@@ -769,7 +780,7 @@ export function ChatPage() {
                   <div className="flex size-8 items-center justify-center rounded-full bg-slate-900 text-white">
                     <Bot className="size-4" />
                   </div>
-                  <div className="min-w-0 max-w-[85%] rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3">
+                  <div data-stage={streamStage ?? "starting"} className="min-w-0 max-w-[85%] rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3">
                     {streamingAnswer ? (
                       <p className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-800">{streamingAnswer}</p>
                     ) : (

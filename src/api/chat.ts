@@ -127,7 +127,7 @@ export async function streamChatMessage(
   const dispatch = (block: string) => {
     let eventName = 'message'
     const dataLines: string[] = []
-    for (const line of block.split(/\\r?\\n/)) {
+    for (const line of block.split(/\r?\n/)) {
       if (line.startsWith('event:')) eventName = line.slice(6).trim()
       else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
     }
@@ -135,7 +135,7 @@ export async function streamChatMessage(
 
     let data: Record<string, unknown>
     try {
-      data = JSON.parse(dataLines.join('\\n')) as Record<string, unknown>
+      data = JSON.parse(dataLines.join('\n')) as Record<string, unknown>
     } catch {
       throw new Error('The server sent an invalid chat event.')
     }
@@ -169,7 +169,7 @@ export async function streamChatMessage(
       const { value, done } = await reader.read()
       if (done) break
       buffer += decoder.decode(value, { stream: true })
-      const blocks = buffer.split(/\\r?\\n\\r?\\n/)
+      const blocks = buffer.split(/\r?\n\r?\n/)
       buffer = blocks.pop() ?? ''
       for (const block of blocks) if (block.trim()) dispatch(block)
     }

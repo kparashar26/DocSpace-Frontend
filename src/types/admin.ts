@@ -1,3 +1,11 @@
+
+/**
+ * Types for the DocSpace Administration API.
+ *
+ * These interfaces match the response models in:
+ * backend/app/schemas/admin.py
+ */
+
 export interface AdminUser {
   id: string
   name: string
@@ -6,16 +14,6 @@ export interface AdminUser {
   role: string
   created_at: string
   updated_at: string
-}
-
-export interface AdminUserListParams {
-  search?: string
-  page?: number
-  page_size?: number
-}
-
-export interface UserRoleUpdateRequest {
-  role_id: string
 }
 
 export interface AdminRole {
@@ -41,35 +39,22 @@ export interface RolePermissionResponse {
   permissions: AdminPermission[]
 }
 
-export interface RolePermissionUpdateRequest {
-  permission_ids: string[]
-}
-
-export interface DocumentStatusStats {
-  pending: number
-  processing: number
-  ready: number
-  failed: number
-}
-
 export interface AdminDashboardStats {
   total_users: number
   total_documents: number
   total_workspaces: number
   total_conversations: number
   total_messages: number
-  documents_by_status: DocumentStatusStats
+  documents_by_status: {
+    pending: number
+    processing: number
+    ready: number
+    failed: number
+  }
 }
 
-export type AdminActivityEventType =
-  | 'user_registered'
-  | 'document_uploaded'
-  | 'workspace_created'
-  | 'conversation_created'
-  | (string & {})
-
 export interface AdminActivityItem {
-  event_type: AdminActivityEventType
+  event_type: string
   description: string
   timestamp: string
   resource_id: string
@@ -80,4 +65,12 @@ export interface AdminActivityItem {
 
 export interface AdminActivityResponse {
   items: AdminActivityItem[]
+}
+
+export interface UserRoleUpdateRequest {
+  role_id: string
+}
+
+export interface RolePermissionUpdateRequest {
+  permission_ids: string[]
 }

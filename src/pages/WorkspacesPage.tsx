@@ -9,15 +9,17 @@ import {
   X,
   Check,
 } from 'lucide-react'
+
 import {
   createWorkspace,
   deleteWorkspace,
   getWorkspaces,
   updateWorkspace,
 } from '../api/workspaces'
+
 import type { Workspace } from '../types/workspace'
 
-// Convert API errors into readable messages for the user.
+// Convert API errors into readable messages.
 function getErrorMessage(error: unknown): string {
   if (
     typeof error === 'object' &&
@@ -31,7 +33,7 @@ function getErrorMessage(error: unknown): string {
   return 'Something went wrong. Please try again.'
 }
 
-// Format the workspace creation date.
+// Format workspace creation dates.
 function formatDate(value: string): string {
   const date = new Date(value)
 
@@ -47,34 +49,30 @@ function formatDate(value: string): string {
 }
 
 export function WorkspacesPage() {
-  // Workspaces returned by the backend.
+  // Workspace data received from the backend.
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
 
-  // Initial loading is true so the first page render shows a loader.
+  // Loading state for initial page load and refresh.
   const [isLoading, setIsLoading] = useState(true)
 
-  // State for creating a workspace.
+  // Workspace creation form state.
   const [isCreating, setIsCreating] = useState(false)
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
 
-  // State for renaming a workspace.
+  // Workspace rename state.
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingName, setEditingName] = useState('')
   const [savingId, setSavingId] = useState<string | null>(null)
 
-  // State for deleting a workspace.
+  // Workspace deletion state.
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
-  // User feedback messages.
+  // Success and error messages.
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
   // Fetch the real workspace list from the backend.
-  //
-  // Important: this function does not set loading or clear errors
-  // synchronously at its start. That avoids the React
-  // set-state-in-effect lint error when called from useEffect.
   async function loadWorkspaces() {
     try {
       const result = await getWorkspaces()
@@ -86,12 +84,24 @@ export function WorkspacesPage() {
     }
   }
 
-  // Load workspaces when the page first opens.
+  // Load the workspace list after the component mounts.
+  // Deferring the call avoids synchronous state updates inside useEffect.
   useEffect(() => {
-    void loadWorkspaces()
+    let cancelled = false
+
+    const timer = window.setTimeout(() => {
+      if (!cancelled) {
+        void loadWorkspaces()
+      }
+    }, 0)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
   }, [])
 
-  // Refresh is a user action, so its loading state can be updated here.
+  // Refresh is a direct user action, so update loading state here.
   function handleRefresh() {
     setIsLoading(true)
     setError(null)
@@ -99,7 +109,7 @@ export function WorkspacesPage() {
     void loadWorkspaces()
   }
 
-  // Create a workspace through the existing backend API.
+  // Create a workspace through the backend API.
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
@@ -121,7 +131,7 @@ export function WorkspacesPage() {
       setIsCreating(false)
       setSuccess('Workspace created successfully.')
 
-      // Reload the list so the newly created workspace appears.
+      // Reload the backend list to show the new workspace.
       await loadWorkspaces()
     } catch (err) {
       setError(getErrorMessage(err))
@@ -130,7 +140,7 @@ export function WorkspacesPage() {
     }
   }
 
-  // Prepare the selected workspace for editing.
+  // Prepare a workspace for editing.
   function startEditing(workspace: Workspace) {
     setEditingId(workspace.id)
     setEditingName(workspace.name)
@@ -138,7 +148,7 @@ export function WorkspacesPage() {
     setSuccess(null)
   }
 
-  // Cancel workspace editing without making an API request.
+  // Cancel editing without sending an API request.
   function cancelEditing() {
     setEditingId(null)
     setEditingName('')
@@ -164,7 +174,6 @@ export function WorkspacesPage() {
       setEditingName('')
       setSuccess('Workspace renamed successfully.')
 
-      // Reload the backend list to display the saved name.
       await loadWorkspaces()
     } catch (err) {
       setError(getErrorMessage(err))
@@ -179,9 +188,7 @@ export function WorkspacesPage() {
       `Are you sure you want to delete "${workspace.name}"? This action cannot be undone.`,
     )
 
-    if (!confirmed) {
-      return
-    }
+    if (!confirmed) return
 
     setDeletingId(workspace.id)
     setError(null)
@@ -192,7 +199,6 @@ export function WorkspacesPage() {
 
       setSuccess('Workspace deleted successfully.')
 
-      // Reload the list after deletion.
       await loadWorkspaces()
     } catch (err) {
       setError(getErrorMessage(err))
@@ -221,9 +227,7 @@ export function WorkspacesPage() {
             disabled={isLoading}
             className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
-            <RefreshCw
-              className={`size-4 ${isLoading ? 'animate-spin' : ''}`}
-            />
+            <RefreshCw className={`size-4 ${isLoading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
 
@@ -377,9 +381,7 @@ export function WorkspacesPage() {
                         <input
                           type="text"
                           value={editingName}
-                          onChange={(event) =>
-                            setEditingName(event.target.value)
-                          }
+                          onChange={(event) => setEditingName(event.target.value)}
                           maxLength={120}
                           autoFocus
                           aria-label="New workspace name"

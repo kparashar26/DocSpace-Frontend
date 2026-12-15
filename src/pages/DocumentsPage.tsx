@@ -29,16 +29,11 @@ import {
   uploadDocument,
 } from '../api/documents'
 
-import type {
-  DocumentItem,
-  DocumentStatus,
-} from '../types/document'
-
+import type { DocumentItem, DocumentStatus } from '../types/document'
 import type { WorkspaceOption } from '../api/documents'
 
 const PAGE_SIZE = 20
 const MAX_FILE_SIZE = 25 * 1024 * 1024
-
 const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.txt']
 
 const STATUS_OPTIONS: Array<{
@@ -52,6 +47,7 @@ const STATUS_OPTIONS: Array<{
   { value: 'failed', label: 'Failed' },
 ]
 
+// Convert API errors into readable messages.
 function getErrorMessage(error: unknown): string {
   if (
     error &&
@@ -69,28 +65,20 @@ function getErrorMessage(error: unknown): string {
   return 'Something went wrong. Please try again.'
 }
 
+// Format file sizes for display.
 function formatFileSize(bytes: number | null): string {
-  if (bytes === null || !Number.isFinite(bytes)) {
-    return '—'
-  }
-
-  if (bytes < 1024) {
-    return `${bytes} B`
-  }
-
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`
-  }
+  if (bytes === null || !Number.isFinite(bytes)) return '—'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
 
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
+// Format dates returned by the backend.
 function formatDate(value: string): string {
   const date = new Date(value)
 
-  if (Number.isNaN(date.getTime())) {
-    return '—'
-  }
+  if (Number.isNaN(date.getTime())) return '—'
 
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
@@ -98,6 +86,7 @@ function formatDate(value: string): string {
   }).format(date)
 }
 
+// Assign a visual style to each document processing status.
 function getStatusTone(
   status: DocumentStatus,
 ): 'neutral' | 'info' | 'success' | 'danger' | 'warning' {
@@ -115,13 +104,12 @@ function getStatusTone(
   }
 }
 
+// Resolve the workspace name from its ID.
 function getWorkspaceName(
   workspaceId: string | null,
   workspaces: WorkspaceOption[],
 ): string {
-  if (!workspaceId) {
-    return 'Unassigned'
-  }
+  if (!workspaceId) return 'Unassigned'
 
   return (
     workspaces.find((workspace) => workspace.id === workspaceId)?.name ??
@@ -130,46 +118,50 @@ function getWorkspaceName(
 }
 
 export function DocumentsPage() {
+  // Data loaded from the backend.
   const [documents, setDocuments] = useState<DocumentItem[]>([])
   const [workspaces, setWorkspaces] = useState<WorkspaceOption[]>([])
 
+  // Search and filter state.
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<DocumentStatus | ''>('')
   const [workspaceId, setWorkspaceId] = useState('')
 
+  // Pagination state.
   const [page, setPage] = useState(1)
   const [hasNextPage, setHasNextPage] = useState(false)
 
+  // Loading and action state.
   const [isLoading, setIsLoading] = useState(true)
   const [isUploading, setIsUploading] = useState(false)
   const [activeDocumentId, setActiveDocumentId] = useState<string | null>(null)
 
+  // User feedback.
   const [pageError, setPageError] = useState('')
   const [uploadError, setUploadError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
 
+  // Upload form state.
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [uploadWorkspaceId, setUploadWorkspaceId] = useState('')
-
   const [fileInputKey, setFileInputKey] = useState(0)
 
+  // Document details and preview state.
   const [details, setDetails] = useState<DocumentItem | null>(null)
   const [isLoadingDetails, setIsLoadingDetails] = useState(false)
+  const [viewingDocument, setViewingDocument] = useState<DocumentItem | null>(null)
 
-  // The selected document is displayed inside the DocSpace preview overlay.
-  const [viewingDocument, setViewingDocument] =
-    useState<DocumentItem | null>(null)
-
+  // Prepare workspace dropdown options.
   const workspaceOptions = useMemo(
-    () =>
-      workspaces.map((workspace) => ({
-        id: workspace.id,
-        name: workspace.name,
-      })),
+    () => workspaces.map((workspace) => ({
+      id: workspace.id,
+      name: workspace.name,
+    })),
     [workspaces],
   )
 
+  // Fetch the current document page using the selected filters.
   const loadDocuments = useCallback(async () => {
     setIsLoading(true)
     setPageError('')
@@ -184,8 +176,6 @@ export function DocumentsPage() {
       })
 
       setDocuments(result)
-
-      // The backend returns a plain array without a total count.
       setHasNextPage(result.length === PAGE_SIZE)
     } catch (error) {
       setPageError(getErrorMessage(error))
@@ -196,30 +186,58 @@ export function DocumentsPage() {
     }
   }, [page, search, status, workspaceId])
 
+  // Load workspaces separately so a workspace failure does not
+  // prevent the document library from being displayed.
   const loadWorkspaces = useCallback(async () => {
     try {
       const result = await getWorkspaces()
       setWorkspaces(result)
     } catch {
-      // Documents remain accessible if workspace loading fails.
       setWorkspaces([])
     }
   }, [])
 
+  // Schedule initial loading after the effect runs.
+  // This avoids synchronous state updates inside useEffect.
   useEffect(() => {
-    void loadWorkspaces()
+    let cancelled = false
+
+    const timer = window.setTimeout(() => {
+      if (!cancelled) {
+        void loadWorkspaces()
+      }
+    }, 0)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
   }, [loadWorkspaces])
 
+  // Reload documents whenever the page or filters change.
   useEffect(() => {
-    void loadDocuments()
+    let cancelled = false
+
+    const timer = window.setTimeout(() => {
+      if (!cancelled) {
+        void loadDocuments()
+      }
+    }, 0)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
   }, [loadDocuments])
 
+  // Apply the search form.
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setPage(1)
     setSearch(searchInput.trim())
   }
 
+  // Reset all filters.
   function clearFilters() {
     setSearchInput('')
     setSearch('')
@@ -228,6 +246,7 @@ export function DocumentsPage() {
     setPage(1)
   }
 
+  // Validate file extension, size, and empty-file condition.
   function validateSelectedFile(file: File): string | null {
     const extension = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`
 
@@ -246,6 +265,7 @@ export function DocumentsPage() {
     return null
   }
 
+  // Upload the selected document through the backend API.
   async function handleUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
@@ -272,21 +292,19 @@ export function DocumentsPage() {
         uploadWorkspaceId || undefined,
       )
 
-      setSuccessMessage(
-        result.message || 'Document uploaded successfully.',
-      )
+      setSuccessMessage(result.message || 'Document uploaded successfully.')
 
+      // Reset the file input and upload form.
       setSelectedFile(null)
       setFileInputKey((current) => current + 1)
-
       setUploadWorkspaceId('')
+
+      // Reset filters so the uploaded document is visible.
       setPage(1)
       setSearch('')
       setSearchInput('')
       setStatus('')
       setWorkspaceId('')
-
-      await loadDocuments()
     } catch (error) {
       setUploadError(getErrorMessage(error))
     } finally {
@@ -294,6 +312,7 @@ export function DocumentsPage() {
     }
   }
 
+  // Download the original file from the backend.
   async function handleDownload(document: DocumentItem) {
     setPageError('')
     setSuccessMessage('')
@@ -311,7 +330,7 @@ export function DocumentsPage() {
       anchor.click()
       anchor.remove()
 
-      // Delay revocation to allow the browser to start the download.
+      // Revoke the temporary URL after the browser starts downloading.
       window.setTimeout(() => {
         window.URL.revokeObjectURL(objectUrl)
       }, 1000)
@@ -322,14 +341,14 @@ export function DocumentsPage() {
     }
   }
 
-  // Opens the actual file inside DocSpace, not just its metadata.
+  // Open the actual document inside the DocSpace interface.
   function handleOpenDocument(document: DocumentItem) {
     setPageError('')
     setDetails(null)
     setViewingDocument(document)
   }
 
-  // This action is intentionally separate from opening the file.
+  // Fetch document metadata for the details dialog.
   async function handleViewDetails(documentId: string) {
     setIsLoadingDetails(true)
     setDetails(null)
@@ -345,14 +364,13 @@ export function DocumentsPage() {
     }
   }
 
+  // Delete a document after explicit confirmation.
   async function handleDelete(document: DocumentItem) {
     const confirmed = window.confirm(
       `Delete "${document.filename}"? This permanently removes the document and its indexed data.`,
     )
 
-    if (!confirmed) {
-      return
-    }
+    if (!confirmed) return
 
     setPageError('')
     setSuccessMessage('')
@@ -383,12 +401,12 @@ export function DocumentsPage() {
 
   return (
     <div className="space-y-6">
+      {/* Page heading and refresh action. */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">
             Documents
           </h1>
-
           <p className="mt-1 text-sm text-slate-500">
             Upload, organize, search, preview, and manage your documents.
           </p>
@@ -424,6 +442,7 @@ export function DocumentsPage() {
         </div>
       )}
 
+      {/* Document upload section. */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="mb-4 flex items-center gap-2">
           <Upload className="size-4 text-indigo-600" />
@@ -483,7 +502,6 @@ export function DocumentsPage() {
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:opacity-60"
               >
                 <option value="">No workspace</option>
-
                 {workspaceOptions.map((workspace) => (
                   <option key={workspace.id} value={workspace.id}>
                     {workspace.name}
@@ -518,6 +536,7 @@ export function DocumentsPage() {
         </form>
       </section>
 
+      {/* Search and filter controls. */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="mb-4 flex items-center gap-2">
           <Search className="size-4 text-slate-500" />
@@ -565,7 +584,6 @@ export function DocumentsPage() {
             className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-indigo-500"
           >
             <option value="">All workspaces</option>
-
             {workspaceOptions.map((workspace) => (
               <option key={workspace.id} value={workspace.id}>
                 {workspace.name}
@@ -587,21 +605,20 @@ export function DocumentsPage() {
         </form>
       </section>
 
+      {/* Documents returned by the backend. */}
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
               Document library
             </h2>
-
             <p className="mt-0.5 text-xs text-slate-500">
               Documents returned by the backend for this page.
             </p>
           </div>
 
           <Badge tone="neutral">
-            {documents.length}{' '}
-            {documents.length === 1 ? 'document' : 'documents'}
+            {documents.length} {documents.length === 1 ? 'document' : 'documents'}
           </Badge>
         </div>
 
@@ -628,7 +645,7 @@ export function DocumentsPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[850px] text-left text-sm">
-              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <thead className="bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
                 <tr>
                   <th className="px-5 py-3">Document</th>
                   <th className="px-4 py-3">Workspace</th>
@@ -644,10 +661,7 @@ export function DocumentsPage() {
                   const isBusy = activeDocumentId === document.id
 
                   return (
-                    <tr
-                      key={document.id}
-                      className="hover:bg-slate-50/70"
-                    >
+                    <tr key={document.id} className="hover:bg-slate-50/70">
                       <td className="px-5 py-3.5">
                         <div className="flex min-w-0 items-center gap-3">
                           <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
@@ -661,7 +675,6 @@ export function DocumentsPage() {
                             >
                               {document.filename}
                             </p>
-
                             <p className="mt-0.5 text-xs text-slate-500">
                               {document.mime_type}
                             </p>
@@ -673,7 +686,7 @@ export function DocumentsPage() {
                         {getWorkspaceName(document.workspace_id, workspaces)}
                       </td>
 
-                      <td className="px-4 py-3.5 tabular-nums text-slate-600">
+                      <td className="px-4 py-3.5 text-slate-600 tabular-nums">
                         {formatFileSize(document.file_size_bytes)}
                       </td>
 
@@ -683,13 +696,12 @@ export function DocumentsPage() {
                         </Badge>
                       </td>
 
-                      <td className="whitespace-nowrap px-4 py-3.5 text-slate-600">
+                      <td className="px-4 py-3.5 whitespace-nowrap text-slate-600">
                         {formatDate(document.created_at)}
                       </td>
 
                       <td className="px-5 py-3.5">
                         <div className="flex justify-end gap-1">
-                          {/* Open the actual file inside DocSpace. */}
                           <button
                             type="button"
                             title="Open document"
@@ -701,7 +713,6 @@ export function DocumentsPage() {
                             <Eye className="size-4" />
                           </button>
 
-                          {/* View metadata separately. */}
                           <button
                             type="button"
                             title="View details"
@@ -721,11 +732,9 @@ export function DocumentsPage() {
                             onClick={() => void handleDownload(document)}
                             className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-indigo-600 disabled:opacity-40"
                           >
-                            {isBusy ? (
-                              <Loader2 className="size-4 animate-spin" />
-                            ) : (
-                              <Download className="size-4" />
-                            )}
+                            {isBusy
+                              ? <Loader2 className="size-4 animate-spin" />
+                              : <Download className="size-4" />}
                           </button>
 
                           <button
@@ -748,6 +757,7 @@ export function DocumentsPage() {
           </div>
         )}
 
+        {/* Pagination controls. */}
         <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3">
           <p className="text-xs text-slate-500">Page {page}</p>
 
@@ -756,9 +766,7 @@ export function DocumentsPage() {
               size="sm"
               variant="secondary"
               disabled={!canGoPrevious || isLoading}
-              onClick={() =>
-                setPage((current) => Math.max(1, current - 1))
-              }
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
             >
               Previous
             </Button>
@@ -775,7 +783,7 @@ export function DocumentsPage() {
         </div>
       </section>
 
-      {/* Document metadata dialog */}
+      {/* Document metadata dialog. */}
       {(details || isLoadingDetails) && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"
@@ -889,7 +897,7 @@ export function DocumentsPage() {
         </div>
       )}
 
-      {/* Actual document preview overlay */}
+      {/* The actual document is opened inside DocSpace. */}
       {viewingDocument && (
         <DocumentViewer
           document={viewingDocument}
@@ -900,3 +908,5 @@ export function DocumentsPage() {
     </div>
   )
 }
+
+export default DocumentsPage

@@ -1,4 +1,6 @@
+
 import type { LucideIcon } from 'lucide-react'
+
 import {
   FileText,
   FolderKanban,
@@ -6,14 +8,17 @@ import {
   MessageSquare,
   ShieldCheck,
 } from 'lucide-react'
+
 import type { BadgeTone } from '../ui/Badge'
 
 export function getRoleBadgeTone(role: string): BadgeTone {
   switch (role.toLowerCase()) {
     case 'admin':
       return 'info'
+
     case 'editor':
       return 'success'
+
     default:
       return 'neutral'
   }
@@ -25,9 +30,10 @@ export interface NavItem {
   icon: LucideIcon
   description: string
   section: 'workspace' | 'admin'
+
   /**
-   * UI visibility hint only. Backend authorization remains authoritative
-   * because role permissions can be customized by administrators.
+   * This is only a navigation visibility hint.
+   * The backend remains responsible for enforcing permissions.
    */
   suggestedRole?: 'admin'
 }
@@ -62,10 +68,10 @@ export const NAV_ITEMS: NavItem[] = [
     section: 'workspace',
   },
   {
-    label: 'Admin',
+    label: 'Administration',
     to: '/admin',
     icon: ShieldCheck,
-    description: 'Users, roles, permissions, and system activity',
+    description: 'Manage users, roles, permissions, and activity',
     section: 'admin',
     suggestedRole: 'admin',
   },
@@ -76,7 +82,10 @@ export interface RouteMeta {
   subtitle: string
 }
 
-const ROUTE_META_MAP: Array<{ match: (path: string) => boolean; meta: RouteMeta }> = [
+const ROUTE_META_MAP: Array<{
+  match: (path: string) => boolean
+  meta: RouteMeta
+}> = [
   {
     match: (path) => path === '/',
     meta: {
@@ -109,7 +118,7 @@ const ROUTE_META_MAP: Array<{ match: (path: string) => boolean; meta: RouteMeta 
     match: (path) => path.startsWith('/admin'),
     meta: {
       title: 'Administration',
-      subtitle: 'Manage users, roles, permissions, and audit activity',
+      subtitle: 'Manage users, roles, permissions, and activity',
     },
   },
   {
@@ -129,7 +138,10 @@ const ROUTE_META_MAP: Array<{ match: (path: string) => boolean; meta: RouteMeta 
 ]
 
 export function getRouteMeta(pathname: string): RouteMeta {
-  const matched = ROUTE_META_MAP.find((entry) => entry.match(pathname))
+  const matched = ROUTE_META_MAP.find((entry) =>
+    entry.match(pathname),
+  )
+
   return (
     matched?.meta ?? {
       title: 'DocSpace',

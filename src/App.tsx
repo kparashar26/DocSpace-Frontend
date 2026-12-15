@@ -1,30 +1,35 @@
 
 import { BrowserRouter, Route, Routes } from 'react-router'
+
 import {
   ProtectedRoute,
   PublicOnlyRoute,
 } from './components/auth/ProtectedRoute'
+
 import { AppLayout } from './components/layout/AppLayout'
 import { AuthProvider } from './context/AuthContext'
+
 import { DashboardPage } from './pages/DashboardPage'
 import { DocumentsPage } from './pages/DocumentsPage'
 import { LoginPage } from './pages/LoginPage'
-import { ModuleShellPage } from './pages/ModuleShellPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { WorkspacesPage } from './pages/WorkspacesPage'
 import { ChatPage } from './pages/ChatPage'
+import { AdminPage } from './pages/AdminPage'
 
 export function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <Routes>
+          {/* Routes available only to users who are not signed in. */}
           <Route element={<PublicOnlyRoute />}>
             <Route path="login" element={<LoginPage />} />
             <Route path="register" element={<RegisterPage />} />
           </Route>
 
+          {/* All routes below require an authenticated session. */}
           <Route element={<ProtectedRoute />}>
             <Route element={<AppLayout />}>
               <Route index element={<DashboardPage />} />
@@ -35,26 +40,8 @@ export function App() {
 
               <Route path="chat" element={<ChatPage />} />
 
-              <Route
-                path="admin"
-                element={
-                  <ModuleShellPage
-                    title="Admin Console"
-                    milestone="Milestone 6 · Not yet implemented"
-                    description="Will provide system statistics, recent activity feed, user role assignment, and role-permission matrix management."
-                    endpoints={[
-                      'GET /admin/dashboard/stats',
-                      'GET /admin/dashboard/activity',
-                      'GET /admin/users',
-                      'PATCH /admin/users/{user_id}/role',
-                      'GET /admin/roles',
-                      'GET /admin/permissions',
-                      'GET /admin/roles/{role_id}/permissions',
-                      'PUT /admin/roles/{role_id}/permissions',
-                    ]}
-                  />
-                }
-              />
+              {/* Administration now uses the real backend-connected page. */}
+              <Route path="admin" element={<AdminPage />} />
 
               <Route path="*" element={<NotFoundPage />} />
             </Route>

@@ -31,7 +31,14 @@ import {
   sendChatMessage,
 } from '../api/chat'
 import { getWorkspaces } from '../api/workspaces'
+import {
+  downloadDocument,
+  getDocument,
+} from '../api/documents'
+import { DocumentViewer } from '../components/documents/DocumentViewer'
 import { ApiError } from '../api/errors'
+
+import type { DocumentItem } from '../types/document'
 
 import type {
   ChatMessage,
@@ -39,6 +46,7 @@ import type {
   Citation,
 } from '../types/chat'
 import type { Workspace } from '../types/workspace'
+
 
 // Convert backend and network errors into readable messages.
 function getErrorMessage(error: unknown): string {
@@ -84,8 +92,14 @@ function conversationLabel(conversation: Conversation): string {
   return conversation.title?.trim() || 'New conversation'
 }
 
-// Display document citations returned by the RAG backend.
-function CitationList({ citations }: { citations: Citation[] }) {
+// Display retrieved document citations and allow users to open their source.
+function CitationList({
+  citations,
+  onOpenCitation,
+}: {
+  citations: Citation[]
+  onOpenCitation: (citation: Citation) => void
+}) {
   if (citations.length === 0) {
     return null
   }
@@ -97,41 +111,58 @@ function CitationList({ citations }: { citations: Citation[] }) {
       </p>
 
       <div className="flex flex-wrap gap-2">
-        {citations.map((citation, index) => (
-          <div
-            key={`${citation.chunk_id}-${index}`}
-            className="flex max-w-full items-start gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
-            title={`Document: ${citation.filename}`}
-          >
-            <FileText className="mt-0.5 size-4 shrink-0 text-indigo-600" />
+        {citations.map((citation, index) => {
+          const pageLabel =
+            citation.page_start != null
+              ? citation.page_end != null &&
+                citation.page_end !== citation.page_start
+                ? `Pages ${citation.page_start}–${citation.page_end}`
+                : `Page ${citation.page_start}`
+              : `Chunk ${citation.chunk_index + 1}`
 
-            <div className="min-w-0">
-              <p className="max-w-64 truncate text-xs font-medium text-slate-800">
-                {citation.filename}
-              </p>
+          return (
+            <button
+              key={`${citation.chunk_id}-${index}`}
+              type="button"
+              onClick={() => onOpenCitation(citation)}
+              disabled={!citation.document_id}
+              className="flex max-w-full items-start gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left transition hover:border-indigo-300 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60"
+              title={`Open ${citation.filename}`}
+            >
+              <FileText className="mt-0.5 size-4 shrink-0 text-indigo-600" />
 
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                {citation.page_start != null
-                  ? citation.page_end != null &&
-                    citation.page_end !== citation.page_start
-                    ? `Pages ${citation.page_start}–${citation.page_end}`
-                    : `Page ${citation.page_start}`
-                  : `Chunk ${citation.chunk_index + 1}`}
+              <span className="min-w-0">
+                <span className="block max-w-64 truncate text-xs font-medium text-slate-800">
+                  {citation.filename}
+                </span>
 
-                {citation.score != null
-                  ? ` · Match ${(citation.score * 100).toFixed(1)}%`
-                  : ''}
-              </p>
-            </div>
-          </div>
-        ))}
+                <span className="mt-0.5 block text-[11px] text-slate-500">
+                  {pageLabel}
+                  {citation.score != null
+                    ? ` · Match ${(citation.score * 100).toFixed(1)}%`
+                    : ''}
+                </span>
+
+                <span className="mt-1 block text-[10px] font-medium text-indigo-600">
+                  Open source
+                </span>
+              </span>
+            </button>
+          )
+        })}
       </div>
     </div>
   )
 }
 
 // Render one message from either the user or DocSpace AI.
-function MessageBubble({ message }: { message: ChatMessage }) {
+function MessageBubble({
+  message,
+  onOpenCitation,
+}: {
+  message: ChatMessage
+  onOpenCitation: (citation: Citation) => void
+}) {
   const isUser = message.role === 'user'
 
   return (
@@ -162,7 +193,12 @@ function MessageBubble({ message }: { message: ChatMessage }) {
           {message.created_at ? ` · ${formatTime(message.created_at)}` : ''}
         </p>
 
-        {!isUser && <CitationList citations={message.citations ?? []} />}
+        {!isUser && (
+          <CitationList
+            citations={message.citations ?? []}
+            onOpenCitation={onOpenCitation}
+          />
+        )}
       </div>
     </div>
   )
@@ -194,6 +230,12 @@ export function ChatPage() {
   // Error messages.
   const [error, setError] = useState<string | null>(null)
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
+
+  // The selected document and cited page shown in the document viewer.
+  const [viewingCitation, setViewingCitation] = useState<{
+    document: DocumentItem
+    page: number | null
+  } | null>(null)
 
   // Refs allow DOM access without causing additional renders.
   const messageEndRef = useRef<HTMLDivElement>(null)
@@ -389,6 +431,54 @@ export function ChatPage() {
         setEditingId(null)
         setEditingTitle('')
       }
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
+  }
+
+  // Open the source document associated with a citation.
+  async function handleOpenCitation(citation: Citation) {
+    if (!citation.document_id) {
+      setError('This citation does not contain a document reference.')
+      return
+    }
+
+    setError(null)
+
+    try {
+      const document = await getDocument(citation.document_id)
+
+      setViewingCitation({
+        document,
+        page:
+          citation.page_start != null && citation.page_start > 0
+            ? citation.page_start
+            : null,
+      })
+    } catch (err) {
+      setError(
+        `Unable to open "${citation.filename}": ${getErrorMessage(err)}`,
+      )
+    }
+  }
+
+  // Download a document from the citation viewer.
+  async function handleCitationDownload(document: DocumentItem) {
+    try {
+      const result = await downloadDocument(document.id)
+      const objectUrl = URL.createObjectURL(result.blob)
+      const anchor = window.document.createElement('a')
+
+      anchor.href = objectUrl
+      anchor.download = result.filename || document.filename
+
+      window.document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+
+      window.setTimeout(() => {
+        URL.revokeObjectURL(objectUrl)
+      }, 1000)
     } catch (err) {
       setError(getErrorMessage(err))
     }
@@ -762,7 +852,11 @@ export function ChatPage() {
           ) : (
             <div className="mx-auto max-w-3xl space-y-6">
               {messages.map((message) => (
-                <MessageBubble key={message.id} message={message} />
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  onOpenCitation={(citation) => void handleOpenCitation(citation)}
+                />
               ))}
 
               {isSending && (
@@ -830,6 +924,16 @@ export function ChatPage() {
           </form>
         </div>
       </section>
+
+      {/* Open the document selected from an AI chat citation. */}
+      {viewingCitation && (
+        <DocumentViewer
+          document={viewingCitation.document}
+          initialPage={viewingCitation.page}
+          onClose={() => setViewingCitation(null)}
+          onDownload={(document) => void handleCitationDownload(document)}
+        />
+      )}
     </div>
   )
 }

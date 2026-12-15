@@ -9,12 +9,14 @@ interface DocumentViewerProps {
   document: DocumentItem
   onClose: () => void
   onDownload: (document: DocumentItem) => void
+  initialPage?: number | null
 }
 
 export function DocumentViewer({
   document,
   onClose,
   onDownload,
+  initialPage = null,
 }: DocumentViewerProps) {
   const [previewUrl, setPreviewUrl] = useState('')
   const [previewText, setPreviewText] = useState('')
@@ -38,9 +40,12 @@ export function DocumentViewer({
         if (extension === 'pdf') {
           objectUrl = URL.createObjectURL(result.blob)
 
-          if (!cancelled) {
-            setPreviewUrl(objectUrl)
+          if (cancelled) {
+            URL.revokeObjectURL(objectUrl)
+            return
           }
+
+          setPreviewUrl(objectUrl)
         } else if (extension === 'txt') {
           const text = await result.blob.text()
 
@@ -83,6 +88,14 @@ export function DocumentViewer({
     }
   }, [document.id, document.filename])
 
+  // Native browser PDF viewers support the #page fragment.
+  const pdfUrl =
+    previewUrl && initialPage && initialPage > 0
+      ? `${previewUrl}#page=${initialPage}`
+      : previewUrl
+
+  const isPdf = document.filename.toLowerCase().endsWith('.pdf')
+
   return (
     <div
       className="fixed inset-0 z-[70] flex flex-col bg-slate-950/60"
@@ -107,8 +120,11 @@ export function DocumentViewer({
               >
                 {document.filename}
               </h2>
+
               <p className="text-xs text-slate-500">
-                Document preview
+                {initialPage && isPdf
+                  ? `Citation source · Opening page ${initialPage}`
+                  : 'Document preview'}
               </p>
             </div>
           </div>
@@ -143,10 +159,13 @@ export function DocumentViewer({
           ) : error ? (
             <div className="flex h-full min-h-64 flex-col items-center justify-center gap-3 p-6 text-center">
               <FileText className="size-10 text-slate-400" />
+
               <p className="text-sm font-medium text-slate-800">
                 Unable to preview document
               </p>
+
               <p className="max-w-lg text-sm text-rose-600">{error}</p>
+
               <button
                 type="button"
                 onClick={() => onDownload(document)}
@@ -155,10 +174,10 @@ export function DocumentViewer({
                 Download original file
               </button>
             </div>
-          ) : previewUrl ? (
+          ) : pdfUrl ? (
             <iframe
               title={`Preview of ${document.filename}`}
-              src={previewUrl}
+              src={pdfUrl}
               className="h-full min-h-[70vh] w-full border-0"
             />
           ) : (

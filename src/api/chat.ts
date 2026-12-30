@@ -8,8 +8,15 @@ import type {
   ConversationCreateRequest,
   ConversationRenameRequest,
   MessageRequest,
-  ChatStreamCallbacks,
 } from '../types/chat'
+
+export type ChatStreamEvent =
+  | { event: 'start'; data: { user_message: ChatMessage } }
+  | { event: 'stage'; data: { stage: string; message: string; source_count?: number } }
+  | { event: 'token'; data: { text: string } }
+  | { event: 'finalizing'; data: { message?: string } }
+  | { event: 'complete'; data: ChatResponse }
+  | { event: 'error'; data: { detail?: string } }
 
 export async function getConversations(): Promise<Conversation[]> {
   const response = await apiClient.get<Conversation[]>('/chat/conversations')
@@ -61,30 +68,19 @@ export async function getMessages(
   return response.data
 }
 
-export async function sendChatMessage(
-  conversationId: string,
-  payload: MessageRequest,
-): Promise<ChatResponse> {
-  const response = await apiClient.post<ChatResponse>(
-    `/chat/conversations/${conversationId}/messages`,
-    payload,
-    { timeout: 180_000 },
-  )
-  return response.data
-}
-
-
 /**
- * Authenticated POST + SSE client. Native EventSource does not support
- * POST bodies or Authorization headers; this reader also supports abort.
+ * Consume the backend's authenticated Server-Sent Events chat endpoint.
+ *
+ * The backend is responsible for sanitizing generated text before emitting
+ * token events. This function only forwards those received events to the UI.
  */
 export async function streamChatMessage(
   conversationId: string,
   payload: MessageRequest,
-  callbacks: ChatStreamCallbacks,
-  signal: AbortSignal,
-): Promise<void> {
+  onEvent: (event: ChatStreamEvent) => void,
+): Promise<ChatResponse> {
   const token = tokenStorage.getToken()
+
   const response = await fetch(
     `${API_BASE_URL}/chat/conversations/${conversationId}/messages/stream`,
     {
@@ -95,91 +91,143 @@ export async function streamChatMessage(
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify(payload),
-      signal,
     },
   )
 
-  if (response.status === 401 && tokenStorage.getToken()) {
-    tokenStorage.clearToken()
-    emitUnauthorizedEvent()
-  }
-
   if (!response.ok) {
-    let detail = `Chat request failed (HTTP ${response.status}).`
-    try {
-      const body = await response.json() as { detail?: string }
-      if (body.detail) detail = body.detail
-    } catch {
-      // Retain the HTTP status message for non-JSON errors.
+    if (response.status === 401) {
+      tokenStorage.clearToken()
+      emitUnauthorizedEvent()
     }
+
+    let detail = `Chat request failed (${response.status}).`
+
+    try {
+      const body = await response.json()
+      if (typeof body?.detail === 'string') {
+        detail = body.detail
+      }
+    } catch {
+      // Keep the HTTP status message when the response is not JSON.
+    }
+
     throw new Error(detail)
   }
 
   if (!response.body) {
-    throw new Error('The browser could not read the chat response stream.')
+    throw new Error('The server did not provide a streaming response.')
   }
 
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
-  let completed = false
+  let completedResponse: ChatResponse | null = null
 
-  const dispatch = (block: string) => {
+  function dispatchEvent(block: string) {
     let eventName = 'message'
     const dataLines: string[] = []
+
     for (const line of block.split(/\r?\n/)) {
-      if (line.startsWith('event:')) eventName = line.slice(6).trim()
-      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim()
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart())
+      }
     }
-    if (!dataLines.length) return
 
-    let data: Record<string, unknown>
+    if (dataLines.length === 0) return
+
+    const rawData = dataLines.join('\n')
+
+    let data: unknown
     try {
-      data = JSON.parse(dataLines.join('\n')) as Record<string, unknown>
+      data = JSON.parse(rawData)
     } catch {
-      throw new Error('The server sent an invalid chat event.')
+      throw new Error('The server sent an invalid streaming event.')
     }
 
-    switch (eventName) {
-      case 'start':
-        callbacks.onStart(data as unknown as Parameters<ChatStreamCallbacks['onStart']>[0])
-        break
-      case 'stage':
-        callbacks.onStage(data as unknown as Parameters<ChatStreamCallbacks['onStage']>[0])
-        break
-      case 'token':
-        if (typeof data.text === 'string') callbacks.onToken(data.text)
-        break
-      case 'complete':
-        callbacks.onComplete(data as unknown as Parameters<ChatStreamCallbacks['onComplete']>[0])
-        completed = true
-        break
-      case 'cancelled':
-        callbacks.onCancelled?.(typeof data.detail === 'string' ? data.detail : undefined)
-        break
-      case 'error':
-        throw new Error(typeof data.detail === 'string' ? data.detail : 'The AI response failed.')
-      default:
-        break
+    if (eventName === 'error') {
+      const errorData = data as { detail?: string }
+      throw new Error(
+        errorData.detail || 'The AI response was interrupted.',
+      )
+    }
+
+    if (
+      eventName === 'start' ||
+      eventName === 'stage' ||
+      eventName === 'token' ||
+      eventName === 'finalizing'
+    ) {
+      onEvent({
+        event: eventName,
+        data,
+      } as ChatStreamEvent)
+      return
+    }
+
+    if (eventName === 'complete') {
+      completedResponse = data as ChatResponse
+      onEvent({
+        event: 'complete',
+        data: completedResponse,
+      })
     }
   }
 
   try {
     while (true) {
       const { value, done } = await reader.read()
+
       if (done) break
+
       buffer += decoder.decode(value, { stream: true })
-      const blocks = buffer.split(/\r?\n\r?\n/)
-      buffer = blocks.pop() ?? ''
-      for (const block of blocks) if (block.trim()) dispatch(block)
+
+      // Process complete SSE event blocks. Support both LF and CRLF.
+      let boundaryIndex: number
+
+      while ((boundaryIndex = buffer.search(/\r?\n\r?\n/)) !== -1) {
+        const block = buffer.slice(0, boundaryIndex)
+        const separator = buffer.match(/\r?\n\r?\n/)
+        buffer = buffer.slice(
+          boundaryIndex + (separator?.[0].length ?? 2),
+        )
+
+        if (block.trim()) {
+          dispatchEvent(block)
+        }
+      }
     }
+
     buffer += decoder.decode()
-    if (buffer.trim()) dispatch(buffer)
-    if (!completed && !signal.aborted) {
-      throw new Error('The chat stream ended before the answer was saved.')
+
+    if (buffer.trim()) {
+      dispatchEvent(buffer)
     }
   } finally {
-    if (signal.aborted) await reader.cancel().catch(() => undefined)
     reader.releaseLock()
   }
+
+  if (!completedResponse) {
+    throw new Error(
+      'The streaming connection ended before the answer was completed.',
+    )
+  }
+
+  return completedResponse
+}
+
+/**
+ * Retained for any existing non-streaming callers.
+ */
+export async function sendChatMessage(
+  conversationId: string,
+  payload: MessageRequest,
+): Promise<ChatResponse> {
+  const response = await apiClient.post<ChatResponse>(
+    `/chat/conversations/${conversationId}/messages`,
+    payload,
+    { timeout: 180_000 },
+  )
+  return response.data
 }

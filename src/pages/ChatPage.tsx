@@ -17,7 +17,6 @@ import {
   Plus,
   RefreshCw,
   Send,
-  StopCircle,
   Trash2,
   User,
   X,
@@ -31,11 +30,14 @@ import {
   renameConversation,
   streamChatMessage,
 } from '../api/chat'
+
 import { getWorkspaces } from '../api/workspaces'
+
 import {
   downloadDocument,
   getDocument,
 } from '../api/documents'
+
 import { DocumentViewer } from '../components/documents/DocumentViewer'
 import { ApiError } from '../api/errors'
 
@@ -45,10 +47,14 @@ import type {
   ChatMessage,
   Conversation,
   Citation,
-  ChatStreamStage,
 } from '../types/chat'
+
 import type { Workspace } from '../types/workspace'
 
+
+// --------------------------------------------------
+// Helpers
+// --------------------------------------------------
 
 // Convert backend and network errors into readable messages.
 function getErrorMessage(error: unknown): string {
@@ -58,7 +64,7 @@ function getErrorMessage(error: unknown): string {
     }
 
     if (error.status === 503) {
-      return 'The AI service is currently unavailable. Check that Ollama and the backend AI service are running.'
+      return 'The AI service is currently unavailable. Check that the backend AI service is running.'
     }
 
     if (error.status === 0) {
@@ -94,7 +100,11 @@ function conversationLabel(conversation: Conversation): string {
   return conversation.title?.trim() || 'New conversation'
 }
 
-// Display retrieved document citations and allow users to open their source.
+
+// --------------------------------------------------
+// Citation component
+// --------------------------------------------------
+
 function CitationList({
   citations,
   onOpenCitation,
@@ -157,7 +167,11 @@ function CitationList({
   )
 }
 
-// Render one message from either the user or DocSpace AI.
+
+// --------------------------------------------------
+// Message component
+// --------------------------------------------------
+
 function MessageBubble({
   message,
   onOpenCitation,
@@ -177,7 +191,11 @@ function MessageBubble({
         {isUser ? <User className="size-4" /> : <Bot className="size-4" />}
       </div>
 
-      <div className={`min-w-0 max-w-[85%] ${isUser ? 'items-end' : 'items-start'}`}>
+      <div
+        className={`min-w-0 max-w-[85%] ${
+          isUser ? 'items-end' : 'items-start'
+        }`}
+      >
         <div
           className={`rounded-2xl px-4 py-3 ${
             isUser
@@ -190,9 +208,15 @@ function MessageBubble({
           </p>
         </div>
 
-        <p className={`mt-1.5 text-[11px] text-slate-400 ${isUser ? 'text-right' : 'text-left'}`}>
+        <p
+          className={`mt-1.5 text-[11px] text-slate-400 ${
+            isUser ? 'text-right' : 'text-left'
+          }`}
+        >
           {isUser ? 'You' : 'DocSpace AI'}
-          {message.created_at ? ` · ${formatTime(message.created_at)}` : ''}
+          {message.created_at
+            ? ` · ${formatTime(message.created_at)}`
+            : ''}
         </p>
 
         {!isUser && (
@@ -206,27 +230,39 @@ function MessageBubble({
   )
 }
 
+
+// --------------------------------------------------
+// Main ChatPage
+// --------------------------------------------------
+
 export function ChatPage() {
-  // Conversations and workspaces come from the backend APIs.
+
+  // Conversations and workspaces.
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
 
-  // Current conversation and its messages.
-  const [activeConversationId, setActiveConversationId] = useState<string | null>(null)
+  // Current conversation and messages.
+  const [activeConversationId, setActiveConversationId] =
+    useState<string | null>(null)
+
   const [messages, setMessages] = useState<ChatMessage[]>([])
 
-  // User's selected workspace and message input.
+  // Workspace selection and message input.
   const [workspaceId, setWorkspaceId] = useState('')
   const [question, setQuestion] = useState('')
 
   // Loading and action states.
-  const [isLoadingConversations, setIsLoadingConversations] = useState(true)
-  const [isLoadingMessages, setIsLoadingMessages] = useState(false)
+  const [isLoadingConversations, setIsLoadingConversations] =
+    useState(true)
+
+  const [isLoadingMessages, setIsLoadingMessages] =
+    useState(false)
+
   const [isSending, setIsSending] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
-  const [streamStage, setStreamStage] = useState<ChatStreamStage | null>(null)
-  const [streamStageMessage, setStreamStageMessage] = useState('')
-  const [streamingAnswer, setStreamingAnswer] = useState('')
+
+  // Current backend streaming stage.
+  const [streamStatus, setStreamStatus] = useState('')
 
   // Conversation title editing.
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -236,27 +272,31 @@ export function ChatPage() {
   const [error, setError] = useState<string | null>(null)
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
 
-  // The selected document and cited page shown in the document viewer.
+  // Selected document and cited page.
   const [viewingCitation, setViewingCitation] = useState<{
     document: DocumentItem
     page: number | null
   } | null>(null)
 
-  // Refs allow DOM access without causing additional renders.
+  // DOM references.
   const messageEndRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const abortControllerRef = useRef<AbortController | null>(null)
 
   // Skip history loading immediately after creating a conversation.
   const skipHistoryForIdRef = useRef<string | null>(null)
 
-  // Load the authenticated user's conversations.
+
+  // --------------------------------------------------
+  // Load conversations
+  // --------------------------------------------------
+
   const loadConversations = useCallback(async () => {
     setIsLoadingConversations(true)
     setError(null)
 
     try {
       const result = await getConversations()
+
       setConversations(result)
 
       setActiveConversationId((current) => {
@@ -273,10 +313,15 @@ export function ChatPage() {
     }
   }, [])
 
-  // Load workspaces for the chat workspace selector.
+
+  // --------------------------------------------------
+  // Load workspaces
+  // --------------------------------------------------
+
   const loadWorkspaceOptions = useCallback(async () => {
     try {
       const result = await getWorkspaces()
+
       setWorkspaces(result)
       setWorkspaceError(null)
     } catch (err) {
@@ -284,8 +329,11 @@ export function ChatPage() {
     }
   }, [])
 
-  // Initial loading is scheduled after the effect runs.
-  // This avoids synchronous state updates inside useEffect.
+
+  // --------------------------------------------------
+  // Initial loading
+  // --------------------------------------------------
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void loadConversations()
@@ -295,20 +343,23 @@ export function ChatPage() {
     return () => window.clearTimeout(timer)
   }, [loadConversations, loadWorkspaceOptions])
 
-  // Load saved messages when the selected conversation changes.
+
+  // --------------------------------------------------
+  // Load saved conversation messages
+  // --------------------------------------------------
+
   useEffect(() => {
     let cancelled = false
 
-    // Defer state updates so the effect itself does not update state
-    // synchronously during React's effect processing.
     const timer = window.setTimeout(() => {
+
       if (!activeConversationId) {
         setMessages([])
         setIsLoadingMessages(false)
         return
       }
 
-      // A newly created conversation has no saved messages yet.
+      // Newly created conversation has no saved messages.
       if (skipHistoryForIdRef.current === activeConversationId) {
         skipHistoryForIdRef.current = null
         setMessages([])
@@ -347,12 +398,22 @@ export function ChatPage() {
     }
   }, [activeConversationId])
 
-  // Keep the latest message visible.
+
+  // --------------------------------------------------
+  // Auto-scroll to latest message
+  // --------------------------------------------------
+
   useEffect(() => {
-    messageEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    messageEndRef.current?.scrollIntoView({
+      behavior: 'smooth',
+    })
   }, [messages, isSending, isLoadingMessages])
 
-  // Create a new conversation in PostgreSQL through the backend.
+
+  // --------------------------------------------------
+  // Create new conversation
+  // --------------------------------------------------
+
   async function handleNewConversation() {
     if (isSending || isCreating) return
 
@@ -370,6 +431,7 @@ export function ChatPage() {
       ])
 
       skipHistoryForIdRef.current = conversation.id
+
       setActiveConversationId(conversation.id)
       setMessages([])
       setQuestion('')
@@ -381,7 +443,11 @@ export function ChatPage() {
     }
   }
 
-  // Rename an existing conversation.
+
+  // --------------------------------------------------
+  // Rename conversation
+  // --------------------------------------------------
+
   async function handleRename(conversationId: string) {
     const title = editingTitle.trim()
 
@@ -393,10 +459,15 @@ export function ChatPage() {
     setError(null)
 
     try {
-      const updated = await renameConversation(conversationId, { title })
+      const updated = await renameConversation(
+        conversationId,
+        { title },
+      )
 
       setConversations((current) =>
-        current.map((item) => item.id === conversationId ? updated : item),
+        current.map((item) =>
+          item.id === conversationId ? updated : item,
+        ),
       )
 
       setEditingId(null)
@@ -406,7 +477,11 @@ export function ChatPage() {
     }
   }
 
-  // Delete a conversation after confirmation.
+
+  // --------------------------------------------------
+  // Delete conversation
+  // --------------------------------------------------
+
   async function handleDelete(conversation: Conversation) {
     if (isSending || isCreating) return
 
@@ -429,6 +504,7 @@ export function ChatPage() {
 
       if (activeConversationId === conversation.id) {
         const nextId = remaining[0]?.id ?? null
+
         setActiveConversationId(nextId)
         setMessages([])
       }
@@ -442,7 +518,11 @@ export function ChatPage() {
     }
   }
 
-  // Open the source document associated with a citation.
+
+  // --------------------------------------------------
+  // Open cited document
+  // --------------------------------------------------
+
   async function handleOpenCitation(citation: Citation) {
     if (!citation.document_id) {
       setError('This citation does not contain a document reference.')
@@ -468,10 +548,15 @@ export function ChatPage() {
     }
   }
 
-  // Download a document from the citation viewer.
+
+  // --------------------------------------------------
+  // Download cited document
+  // --------------------------------------------------
+
   async function handleCitationDownload(document: DocumentItem) {
     try {
       const result = await downloadDocument(document.id)
+
       const objectUrl = URL.createObjectURL(result.blob)
       const anchor = window.document.createElement('a')
 
@@ -490,106 +575,267 @@ export function ChatPage() {
     }
   }
 
-  // Send a question and progressively render the backend's SSE response.
+
+  // --------------------------------------------------
+  // STREAMING CHAT IMPLEMENTATION
+  // --------------------------------------------------
+
   async function handleSend(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault()
+
     const text = question.trim()
-    if (!text || isSending || isLoadingMessages) return
+
+    if (!text || isSending || isLoadingMessages) {
+      return
+    }
 
     setQuestion('')
     setError(null)
+    setStreamStatus('Connecting to AI service...')
     setIsSending(true)
-    setStreamStage(null)
-    setStreamStageMessage('Starting your request…')
-    setStreamingAnswer('')
 
     let conversationId = activeConversationId
-    let optimisticMessageId: string | null = null
-    let userMessagePersisted = false
-    const controller = new AbortController()
-    abortControllerRef.current = controller
+
+    let optimisticUserId: string | null = null
+    let optimisticAssistantId: string | null = null
+
+    let backendUserMessage: ChatMessage | null = null
 
     try {
+
+      // Create a conversation automatically if required.
       if (!conversationId) {
-        const created = await createConversation({ title: text.slice(0, 80) })
+        const created = await createConversation({
+          title: text.slice(0, 80),
+        })
+
         conversationId = created.id
+
         skipHistoryForIdRef.current = created.id
+
         setActiveConversationId(created.id)
-        setConversations((current) => [created, ...current.filter((item) => item.id !== created.id)])
+
+        setConversations((current) => [
+          created,
+          ...current.filter((item) => item.id !== created.id),
+        ])
       }
 
-      const optimisticMessage: ChatMessage = {
-        id: `pending-${Date.now()}`, conversation_id: conversationId, role: 'user',
-        content: text, created_at: new Date().toISOString(), citations: [],
+      // Create optimistic user message.
+      const userMessage: ChatMessage = {
+        id: `pending-user-${Date.now()}`,
+        conversation_id: conversationId,
+        role: 'user',
+        content: text,
+        created_at: new Date().toISOString(),
+        citations: [],
       }
-      optimisticMessageId = optimisticMessage.id
-      setMessages((current) => [...current, optimisticMessage])
 
-      await streamChatMessage(
+      // Create empty assistant message for incoming stream.
+      const assistantMessage: ChatMessage = {
+        id: `pending-assistant-${Date.now()}`,
+        conversation_id: conversationId,
+        role: 'assistant',
+        content: '',
+        created_at: new Date().toISOString(),
+        citations: [],
+      }
+
+      optimisticUserId = userMessage.id
+      optimisticAssistantId = assistantMessage.id
+
+      setMessages((current) => [
+        ...current,
+        userMessage,
+        assistantMessage,
+      ])
+
+
+      // Call the SSE streaming endpoint.
+      const response = await streamChatMessage(
         conversationId,
-        { question: text, workspace_id: workspaceId || null, limit: 5 },
         {
-          onStart: ({ user_message }) => {
-            userMessagePersisted = true
-            setMessages((current) => [...current.filter((item) => item.id !== optimisticMessageId), user_message])
-          },
-          onStage: ({ stage, message }) => { setStreamStage(stage); setStreamStageMessage(message) },
-          onToken: (token) => setStreamingAnswer((current) => current + token),
-          onComplete: ({ user_message, assistant_message }) => {
-            setMessages((current) => [...current.filter((item) => item.id !== optimisticMessageId), user_message, assistant_message])
-            setStreamingAnswer(''); setStreamStage(null); setStreamStageMessage('')
-          },
-          onCancelled: () => setStreamStageMessage('Generation stopped.'),
+          question: text,
+          workspace_id: workspaceId || null,
+          limit: 5,
         },
-        controller.signal,
+        (streamEvent) => {
+
+          switch (streamEvent.event) {
+
+            // Backend has persisted the user question.
+            case 'start': {
+              backendUserMessage = streamEvent.data.user_message
+
+              setMessages((current) =>
+                current.map((message) =>
+                  message.id === optimisticUserId
+                    ? streamEvent.data.user_message
+                    : message,
+                ),
+              )
+
+              break
+            }
+
+
+            // Retrieval and generation status.
+            case 'stage': {
+              setStreamStatus(
+                streamEvent.data.message || 'Processing your question...',
+              )
+
+              break
+            }
+
+
+            // Progressive sanitized answer text.
+            case 'token': {
+              const safeText = streamEvent.data.text
+
+              if (!safeText) {
+                break
+              }
+
+              setMessages((current) =>
+                current.map((message) =>
+                  message.id === optimisticAssistantId
+                    ? {
+                        ...message,
+                        content: message.content + safeText,
+                      }
+                    : message,
+                ),
+              )
+
+              break
+            }
+
+
+            // Final persisted response will be returned by the promise.
+            case 'complete': {
+              setStreamStatus('Answer completed.')
+              break
+            }
+
+
+            case 'error': {
+              break
+            }
+          }
+        },
       )
 
-      const currentConversation = conversations.find((item) => item.id === conversationId)
-      if (currentConversation && (!currentConversation.title || currentConversation.title === 'New conversation')) {
+
+      // Replace streamed temporary messages with database messages.
+      setMessages((current) => [
+        ...current.filter(
+          (message) =>
+            message.id !== optimisticUserId &&
+            message.id !== optimisticAssistantId,
+        ),
+        response.user_message,
+        response.assistant_message,
+      ])
+
+
+      // Rename default conversation using the first question.
+      const currentConversation = conversations.find(
+        (item) => item.id === conversationId,
+      )
+
+      if (
+        currentConversation &&
+        (
+          !currentConversation.title ||
+          currentConversation.title === 'New conversation'
+        )
+      ) {
         try {
-          const updated = await renameConversation(conversationId, { title: text.slice(0, 80) })
-          setConversations((current) => current.map((item) => item.id === conversationId ? updated : item))
-        } catch { /* The persisted answer remains successful if renaming fails. */ }
+          const updated = await renameConversation(
+            conversationId,
+            {
+              title: text.slice(0, 80),
+            },
+          )
+
+          setConversations((current) =>
+            current.map((item) =>
+              item.id === conversationId ? updated : item,
+            ),
+          )
+        } catch {
+          // The answer is already saved.
+          // A title update failure must not affect chat.
+        }
       }
+
+      // Refresh sidebar with latest backend conversation data.
       void loadConversations()
+
     } catch (err) {
-      const wasAborted = controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')
-      if (!userMessagePersisted && optimisticMessageId) setMessages((current) => current.filter((item) => item.id !== optimisticMessageId))
-      if (!userMessagePersisted) setQuestion(text)
-      setError(wasAborted
-        ? (userMessagePersisted ? 'Generation stopped. Your question is saved; no completed AI answer was stored.' : 'Generation stopped before your question was saved.')
-        : getErrorMessage(err))
-      setStreamingAnswer(''); setStreamStage(null); setStreamStageMessage('')
-      if (userMessagePersisted) {
-        void loadConversations()
-      } else if (conversationId) {
-        // The server commits the user message before its first SSE event.
-        try { setMessages(await getMessages(conversationId)) } catch { /* Keep current messages if history cannot be refreshed. */ }
+
+      // Remove temporary messages after an interrupted request.
+      setMessages((current) =>
+        current.filter(
+          (message) =>
+            message.id !== optimisticUserId &&
+            message.id !== optimisticAssistantId,
+        ),
+      )
+
+      // If backend already persisted the user message,
+      // keep that real message visible.
+      if (backendUserMessage) {
+        setMessages((current) => [
+          ...current,
+          backendUserMessage!,
+        ])
+      } else {
+        // Restore the question if it was not persisted.
+        setQuestion(text)
       }
+
+      setError(getErrorMessage(err))
+
     } finally {
-      if (abortControllerRef.current === controller) abortControllerRef.current = null
+      setStreamStatus('')
       setIsSending(false)
       textareaRef.current?.focus()
     }
   }
 
-  function handleStopGeneration() { abortControllerRef.current?.abort() }
-  // Enter sends; Shift + Enter creates a new line.
-  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+
+  // --------------------------------------------------
+  // Keyboard handling
+  // --------------------------------------------------
+
+  function handleComposerKeyDown(
+    event: KeyboardEvent<HTMLTextAreaElement>,
+  ) {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
       void handleSend()
     }
   }
 
+
+  // Current conversation.
   const activeConversation = conversations.find(
     (item) => item.id === activeConversationId,
   )
 
+
+  // --------------------------------------------------
+  // UI
+  // --------------------------------------------------
+
   return (
     <div className="flex h-[calc(100dvh-9rem)] min-h-[520px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+
       {/* Conversation sidebar */}
       <aside className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-slate-50/70 max-md:w-16">
+
         <div className="border-b border-slate-200 p-3">
           <button
             type="button"
@@ -601,11 +847,16 @@ export function ChatPage() {
             {isCreating
               ? <RefreshCw className="size-4 animate-spin" />
               : <Plus className="size-4" />}
-            <span className="max-md:hidden">New chat</span>
+
+            <span className="max-md:hidden">
+              New chat
+            </span>
           </button>
         </div>
 
+
         <div className="flex-1 overflow-y-auto p-2">
+
           <div className="mb-2 flex items-center justify-between px-2 pt-2">
             <p className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase max-md:hidden">
               Recent conversations
@@ -614,14 +865,23 @@ export function ChatPage() {
             <button
               type="button"
               onClick={() => void loadConversations()}
-              disabled={isLoadingConversations || isSending || isCreating}
+              disabled={
+                isLoadingConversations ||
+                isSending ||
+                isCreating
+              }
               className="rounded-md p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 disabled:opacity-40"
               aria-label="Refresh conversations"
               title="Refresh conversations"
             >
-              <RefreshCw className={`size-3.5 ${isLoadingConversations ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                className={`size-3.5 ${
+                  isLoadingConversations ? 'animate-spin' : ''
+                }`}
+              />
             </button>
           </div>
+
 
           {isLoadingConversations ? (
             <div className="px-2 py-4 text-xs text-slate-400 max-md:hidden">
@@ -633,6 +893,7 @@ export function ChatPage() {
             </p>
           ) : (
             <div className="space-y-1">
+
               {conversations.map((conversation) => (
                 <div
                   key={conversation.id}
@@ -642,11 +903,16 @@ export function ChatPage() {
                       : 'hover:bg-slate-100'
                   }`}
                 >
+
                   {editingId === conversation.id ? (
+
                     <div className="flex items-center gap-1 p-1 max-md:hidden">
+
                       <input
                         value={editingTitle}
-                        onChange={(event) => setEditingTitle(event.target.value)}
+                        onChange={(event) =>
+                          setEditingTitle(event.target.value)
+                        }
                         onKeyDown={(event) => {
                           if (event.key === 'Enter') {
                             event.preventDefault()
@@ -678,28 +944,39 @@ export function ChatPage() {
                       >
                         <X className="size-3.5" />
                       </button>
+
                     </div>
+
                   ) : (
+
                     <div className="flex items-center">
+
                       <button
                         type="button"
-                        onClick={() => setActiveConversationId(conversation.id)}
+                        onClick={() =>
+                          setActiveConversationId(conversation.id)
+                        }
                         disabled={isSending || isCreating}
                         className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-50"
                         title={conversationLabel(conversation)}
                       >
                         <MessageSquare className="size-4 shrink-0 text-slate-400" />
+
                         <span className="truncate text-xs font-medium text-slate-700 max-md:hidden">
                           {conversationLabel(conversation)}
                         </span>
                       </button>
 
+
                       <div className="mr-1 hidden items-center group-hover:flex">
+
                         <button
                           type="button"
                           onClick={() => {
                             setEditingId(conversation.id)
-                            setEditingTitle(conversationLabel(conversation))
+                            setEditingTitle(
+                              conversationLabel(conversation),
+                            )
                           }}
                           disabled={isSending || isCreating}
                           className="rounded p-1 text-slate-400 hover:bg-white hover:text-slate-700 disabled:opacity-40"
@@ -719,26 +996,38 @@ export function ChatPage() {
                         >
                           <Trash2 className="size-3" />
                         </button>
+
                       </div>
+
                     </div>
                   )}
+
                 </div>
               ))}
+
             </div>
           )}
+
         </div>
+
 
         <div className="border-t border-slate-200 p-3 max-md:hidden">
           <p className="text-[11px] leading-5 text-slate-400">
             Your conversations are saved to your DocSpace account.
           </p>
         </div>
+
       </aside>
+
 
       {/* Main chat window */}
       <section className="flex min-w-0 flex-1 flex-col">
+
+        {/* Header */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
+
           <div className="flex min-w-0 items-center gap-2">
+
             <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
               <Bot className="size-4" />
             </div>
@@ -749,44 +1038,65 @@ export function ChatPage() {
                   ? conversationLabel(activeConversation)
                   : 'DocSpace AI'}
               </h2>
+
               <p className="text-[11px] text-slate-500">
                 Answers grounded in your documents
               </p>
             </div>
+
           </div>
 
-          {/* Workspace selection controls which documents RAG searches. */}
+
+          {/* Workspace selection */}
           <div className="flex min-w-0 items-center gap-2">
+
             <label htmlFor="chat-workspace" className="sr-only">
               Search workspace
             </label>
 
             <div className="relative">
+
               <select
                 id="chat-workspace"
                 value={workspaceId}
-                onChange={(event) => setWorkspaceId(event.target.value)}
+                onChange={(event) =>
+                  setWorkspaceId(event.target.value)
+                }
                 disabled={isSending}
                 className="h-9 max-w-48 appearance-none rounded-lg border border-slate-200 bg-white py-1 pr-8 pl-3 text-xs text-slate-700 outline-none focus:border-indigo-500 disabled:opacity-50"
               >
-                <option value="">All workspaces</option>
+                <option value="">
+                  All workspaces
+                </option>
+
                 {workspaces.map((workspace) => (
-                  <option key={workspace.id} value={workspace.id}>
+                  <option
+                    key={workspace.id}
+                    value={workspace.id}
+                  >
                     {workspace.name}
                   </option>
                 ))}
+
               </select>
+
               <ChevronDown className="pointer-events-none absolute top-2.5 right-2 size-3.5 text-slate-400" />
+
             </div>
+
           </div>
+
         </header>
 
+
+        {/* Error messages */}
         {error && (
           <div
             role="alert"
             className="mx-4 mt-3 flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700 sm:mx-5"
           >
             <p>{error}</p>
+
             <button
               type="button"
               onClick={() => setError(null)}
@@ -798,21 +1108,28 @@ export function ChatPage() {
           </div>
         )}
 
+
         {workspaceError && (
           <div className="mx-4 mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 sm:mx-5">
             Workspace list could not be loaded: {workspaceError}
           </div>
         )}
 
-        {/* Messages and welcome screen */}
+
+        {/* Messages */}
         <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+
           {isLoadingMessages ? (
+
             <div className="flex h-full items-center justify-center text-sm text-slate-500">
               <RefreshCw className="mr-2 size-4 animate-spin" />
               Loading conversation...
             </div>
+
           ) : messages.length === 0 ? (
+
             <div className="flex h-full flex-col items-center justify-center px-4 text-center">
+
               <div className="flex size-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
                 <Bot className="size-7" />
               </div>
@@ -830,57 +1147,79 @@ export function ChatPage() {
               <p className="mt-4 text-xs text-slate-400">
                 {workspaceId
                   ? `Searching in ${
-                      workspaces.find((item) => item.id === workspaceId)?.name ??
-                      'selected workspace'
+                      workspaces.find(
+                        (item) => item.id === workspaceId,
+                      )?.name ?? 'selected workspace'
                     }`
                   : 'Searching across all your accessible documents'}
               </p>
+
             </div>
+
           ) : (
+
             <div className="mx-auto max-w-3xl space-y-6">
+
               {messages.map((message) => (
                 <MessageBubble
                   key={message.id}
                   message={message}
-                  onOpenCitation={(citation) => void handleOpenCitation(citation)}
+                  onOpenCitation={(citation) =>
+                    void handleOpenCitation(citation)
+                  }
                 />
               ))}
 
+
+              {/* Streaming status indicator */}
               {isSending && (
                 <div className="flex items-start gap-3">
+
                   <div className="flex size-8 items-center justify-center rounded-full bg-slate-900 text-white">
                     <Bot className="size-4" />
                   </div>
-                  <div data-stage={streamStage ?? 'starting'} className="min-w-0 max-w-[85%] rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3">
-                    {streamingAnswer ? (
-                      <p className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-800">{streamingAnswer}</p>
-                    ) : (
-                      <div className="flex items-center gap-2 text-xs text-slate-500">
-                        <RefreshCw className="size-3.5 animate-spin" />
-                        {streamStageMessage || 'Preparing your answer…'}
-                      </div>
-                    )}
-                    {streamingAnswer && <p className="mt-2 text-[11px] text-slate-400">{streamStageMessage || 'Generating response…'}</p>}
+
+                  <div className="rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3">
+
+                    <div className="flex items-center gap-2 text-xs text-slate-500">
+
+                      <RefreshCw className="size-3.5 animate-spin" />
+
+                      <span>
+                        {streamStatus || 'Generating your answer...'}
+                      </span>
+
+                    </div>
+
                   </div>
+
                 </div>
               )}
 
               <div ref={messageEndRef} />
+
             </div>
           )}
+
         </div>
+
 
         {/* Message composer */}
         <div className="border-t border-slate-200 bg-white px-4 py-4 sm:px-5">
+
           <form
             onSubmit={(event) => void handleSend(event)}
             className="mx-auto max-w-3xl"
           >
+
             <div className="rounded-xl border border-slate-300 bg-white shadow-xs transition focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100">
+
               <textarea
                 ref={textareaRef}
                 value={question}
-                onChange={(event) => setQuestion(event.target.value)}
+                onChange={(event) =>
+                  setQuestion(event.target.value)
+                }
                 onKeyDown={handleComposerKeyDown}
                 placeholder="Ask a question about your documents..."
                 rows={2}
@@ -890,40 +1229,54 @@ export function ChatPage() {
                 className="block max-h-40 min-h-14 w-full resize-y rounded-xl bg-transparent px-4 py-3 text-sm leading-6 text-slate-800 outline-none placeholder:text-slate-400 disabled:opacity-60"
               />
 
+
               <div className="flex items-center justify-between gap-3 px-3 pb-2.5">
+
                 <p className="text-[11px] text-slate-400">
                   Enter to send · Shift + Enter for a new line
                 </p>
 
-                {isSending ? (
-                  <button type="button" onClick={handleStopGeneration} className="inline-flex h-9 items-center gap-2 rounded-lg bg-red-600 px-3.5 text-xs font-medium text-white hover:bg-red-700">
-                    <StopCircle className="size-3.5" /> Stop
-                  </button>
-                ) : (
-                  <button type="submit" disabled={!question.trim()} className="inline-flex h-9 items-center gap-2 rounded-lg bg-indigo-600 px-3.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">
-                    <Send className="size-3.5" /> Send
-                  </button>
-                )}
+                <button
+                  type="submit"
+                  disabled={!question.trim() || isSending}
+                  className="inline-flex h-9 items-center gap-2 rounded-lg bg-indigo-600 px-3.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isSending
+                    ? <RefreshCw className="size-3.5 animate-spin" />
+                    : <Send className="size-3.5" />}
+
+                  {isSending ? 'Thinking...' : 'Send'}
+                </button>
+
               </div>
+
             </div>
+
 
             <p className="mt-2 text-center text-[10px] text-slate-400">
               DocSpace AI answers using retrieved document content. Verify
               important information against the cited sources.
             </p>
+
           </form>
+
         </div>
+
       </section>
 
-      {/* Open the document selected from an AI chat citation. */}
+
+      {/* Document viewer */}
       {viewingCitation && (
         <DocumentViewer
           document={viewingCitation.document}
           initialPage={viewingCitation.page}
           onClose={() => setViewingCitation(null)}
-          onDownload={(document) => void handleCitationDownload(document)}
+          onDownload={(document) =>
+            void handleCitationDownload(document)
+          }
         />
       )}
+
     </div>
   )
 }
